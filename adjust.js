@@ -4,6 +4,7 @@
   const node = typeof module === 'object' && module.exports;
   const recipes = node ? require('./recipe.js') : window.Recipes;
   const solver = node ? require('./match.user.js') : window.ColorMatching;
+  const distanceBounds = node ? require('./mix-bounds.js') : window.mixDistanceBounds;
   const { score, lab, distance, toHex } = solver;
   const order = solver.ids.map((_, id) => solver.ids.indexOf(id));
   const limit = 10.001; // The game's drop gate, including its rounding tolerance.
@@ -12,26 +13,114 @@
   const empty = () => Array(9).fill(0);
   const HALF = -1;
 
-  function readAmounts(values, palette) {
-    if (!Array.isArray(values) || values.length !== 9) throw new Error('需要九种颜料的份数。');
-    const counts = Array.from(values, (value, i) => {
-      if (typeof value === 'string') {
-        const text = value.trim().normalize('NFKC').replace(/[,。]/, '.');
+  function parseAmount(raw, name, i) {
+    let value = raw;
+    let exact = raw === 0;
+    let residual = false;
+    if (typeof raw === 'string') {
+      const text = raw.trim().normalize('NFKC').replace(/^×\s*(?=\d)/, '')
+        .replace(/[,。]/, '.').replace('⁄', '/');
+      const fraction = text.match(/^(\d+)\s*\/\s*(\d+)$/);
+      if (fraction && Number.isSafeInteger(+fraction[1]) && Number.isSafeInteger(+fraction[2])) {
+        value = Number(fraction[1]) / Number(fraction[2]);
+        exact = true;
+      } else {
         value = !text ? 0 : /^(?:\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : NaN;
+        exact = !text || /\.\d{3,}$/.test(text);
+        // A visible ×0 badge can be a tiny positive remainder after 8+
+        // pours. A blank field always means the jar wasn't used.
+        residual = value === 0 && /^\s*×/.test(raw);
       }
-      if (!Number.isFinite(value) || value < 0 || value > limit) {
-        const error = new Error(palette.names[i] + '的份数应在 0 到 10 之间，可填小数。');
-        error.slot = i;
-        throw error;
-      }
-      return value;
-    });
-    if (sum(counts) > limit) {
-      const error = new Error('总量超过 10 份，请核对各罐的份数。');
-      error.total = sum(counts);
+    }
+    if (!Number.isFinite(value) || value < 0 || value > limit) {
+      const error = new Error(name + '的份数应在 0 到 10 之间，可填小数或分数，如 0.5 或 1/8。');
+      error.slot = i;
       throw error;
     }
-    return counts;
+    const cents = Math.round(value * 100);
+    return { value, cents, residual, exact: exact || cents / 100 !== value };
+  }
+
+  function checkCapacity(total, displayed = total) {
+    if (total <= limit) return;
+    const error = new Error('总量超过 10 份，请核对各罐的份数。');
+    error.total = displayed;
+    throw error;
+  }
+
+  // A displayed c/100 covers [(2c-1)/200, (2c+1)/200). Use integer
+  // numerators so a tie such as 1/8 belongs to 0.13, never to 0.12.
+  function gridValues({ value, cents, exact, residual }, scale) {
+    if (exact) return Number.isInteger(value * scale) ? [value] : [];
+    if (residual) return [];
+    const first = Math.ceil((2 * cents - 1) * scale / 200);
+    const end = Math.ceil((2 * cents + 1) * scale / 200);
+    return Array.from({ length: end - first }, (_, i) => (first + i) / scale);
+  }
+
+  function resolveBowl(values, palette, mode = 'auto') {
+    if (!Array.isArray(values) || values.length !== 9) throw new Error('需要九种颜料的份数。');
+    const entries = Array.from(values, (v, i) => parseAmount(v, palette.names[i], i));
+    const entered = entries.map(e => e.value);
+    const displayed = sum(entered);
+    function single(counts, source) {
+      const total = sum(counts);
+      checkCapacity(total, displayed);
+      return { entered, counts, source, minTotal: total, maxTotal: total };
+    }
+    if (!displayed || mode === 'exact' || entries.every(e => e.exact)) return single(entered, 'exact');
+
+    // At most six pours: the 1/64 grid contains every coarser grid,
+    // and each rounding cell contains at most one grid point.
+    if (mode === 'auto') {
+      const counts = entries.map(e => gridValues(e, 64)[0]);
+      if (counts.every(Number.isFinite) && sum(counts) <= limit) {
+        // Allow partially filled forms and small custom mixes as well.
+        if (sum(counts) <= 0.3 || schedule(counts.map(x => x * 64), 6, 0)) return single(counts, 'auto');
+      }
+    }
+
+    // With seven pours there are at most two possibilities per jar.
+    // Eliminate combinations that cannot be made from an empty bowl.
+    if (mode === 'seven') {
+      const options = entries.map(e => gridValues(e, 128));
+      const rows = [];
+      const row = empty();
+      function visit(i, total) {
+        if (total > limit) return;
+        if (i === 9) {
+          if (schedule(row.map(x => x * 128), 7, 0)) rows.push(row.slice());
+          return;
+        }
+        for (const n of options[i]) {
+          row[i] = n;
+          visit(i + 1, total + n);
+        }
+      }
+      visit(0, 0);
+      if (!rows.length) throw new Error('这些份数与倒半 7 次不符，请核对输入或选择「更多次或不确定」。');
+      if (rows.length === 1) return single(rows[0], 'seven');
+      const totals = rows.map(sum);
+      return { entered, counts: rows[0], source: 'seven', rows,
+        minTotal: Math.min(...totals), maxTotal: Math.max(...totals) };
+    }
+
+    // Unknown or deep histories can place arbitrarily many dyadic values
+    // in one cell. Enclose the whole cell, including its open upper end.
+    const low = entries.map(e => e.exact ? e.value : Math.max(0, (2 * e.cents - 1) / 200));
+    const minTotal = sum(low);
+    checkCapacity(minTotal, displayed);
+    const high = entries.map((e, i) => e.exact ? e.value :
+      Math.min((2 * e.cents + 1) / 200, low[i] + limit - minTotal));
+    const maxTotal = Math.min(sum(high), limit);
+    // A representative colour for the preview. Scoring uses the full range.
+    const ratio = displayed > limit ? (limit - minTotal) / (displayed - minTotal) : 1;
+    const counts = ratio === 1 ? entered : entered.map((n, i) => low[i] + (n - low[i]) * ratio);
+    return { entered, counts, source: 'range', low, high, minTotal, maxTotal };
+  }
+
+  function readAmounts(values, palette, mode) {
+    return resolveBowl(values, palette, mode).counts;
   }
 
   // Sum in game paint-ID order, keeping all digits until display.
@@ -55,13 +144,13 @@
 
   // For k halvings, a tap after j halvings contributes 2^j units of
   // 1/2^k to the final amount. Schedule low bits first, whole drops last.
-  function schedule(units, k, total) {
+  function schedule(units, k, total, minimum = total) {
     const stages = Array.from({ length: k + 1 }, (_, j) =>
       units.map(n => j === k ? n >> j : (n >> j) & 1));
     const moves = [];
     for (let j = 0; j <= k; j++) {
       const stage = stages[j];
-      if (j < k && !canHalve(total + sum(stage))) {
+      if (j < k && !canHalve(minimum + sum(stage))) {
         // The bowl is too empty to pour. Move a later tap back as two
         // drops, topping it up once per intervening cut to keep its weight.
         const later = stages.findIndex((s, i) => i > j && s.some(Boolean));
@@ -71,7 +160,8 @@
         stage[slot] = 2;
         for (let i = j + 1; i < later; i++) stages[i][slot] = 1;
       }
-      total += sum(stage);
+      const drops = sum(stage);
+      total += drops;
       if (total > limit) return null;
       stage.forEach((count, i) => {
         for (let t = 0; t < count; t++) moves.push(i);
@@ -79,6 +169,7 @@
       if (j < k) {
         moves.push(HALF);
         total /= 2;
+        minimum = (minimum + drops) / 2;
       }
     }
     return moves;
@@ -95,6 +186,30 @@
       }
     }
     return steps;
+  }
+
+  // Check a short inferred route against the entire rounding interval too.
+  // If a longer history could change its result, offer a conservative route.
+  function checkLongerHistory(start, steps, paints, targets) {
+    let { low, high, minTotal, maxTotal } = start;
+    for (const step of steps) {
+      if (step.type === 'halve') {
+        if (!canHalve(minTotal)) return { feasible: false };
+        minTotal /= 2;
+        maxTotal /= 2;
+        low = low.map(x => x / 2);
+        high = high.map(x => x / 2);
+      } else {
+        const drops = sum(step.counts);
+        minTotal += drops;
+        maxTotal += drops;
+        if (maxTotal > limit) return { feasible: false };
+        low = low.map((x, i) => x + step.counts[i]);
+        high = high.map((x, i) => x + step.counts[i]);
+      }
+    }
+    const { near, far } = distanceBounds(paints, low, high, targets);
+    return { feasible: true, min: score(far), max: score(near) };
   }
 
   // Work backwards from the final amount. Search whole additions first,
@@ -154,11 +269,12 @@
     }
   }
 
-  function recommend(input, values, season = 'all', allowHalf = true) {
+  function recommend(input, values, season = 'all', allowHalf = true, amountMode = 'auto') {
     const { palette, season: mode, target, hex } = recipes.parseTarget(input, season);
-    const counts = readAmounts(values, palette);
-    const total = sum(counts);
+    const start = resolveBowl(values, palette, amountMode);
+    const { counts, maxTotal: total } = start;
     const mix = mixer(palette);
+    const paints = solver.paintChannels(palette.colors);
     const { precise, filter, matches } = solver.findTargets(palette.colors, target);
     // A custom colour is still a useful target even if the generator never
     // produces it. A rounded game colour may cover several precise targets.
@@ -180,13 +296,29 @@
       for (const t of targets) worst = Math.max(worst, distance(color, t));
       return worst;
     }
-    function describe(amounts) {
+    // All possible starts receive the same additions. Only the old paint
+    // differs, and that difference shrinks by 1/2 with each new pour.
+    function bounds(amounts, halves) {
+      const factor = 2 ** halves;
+      const replay = row => row.map((n, i) => amounts[i] + (n - counts[i]) / factor);
+      if (start.low) return distanceBounds(paints, replay(start.low), replay(start.high), targets);
+      let near = Infinity, far = 0;
+      for (const row of start.rows ?? [counts]) {
+        const color = lab(mix(row === counts ? amounts : replay(row)));
+        for (const target of targets) {
+          const d = distance(color, target);
+          near = Math.min(near, d);
+          far = Math.max(far, d);
+        }
+      }
+      return { near, far };
+    }
+    function describe(amounts, halves = 0) {
       const rgb = mix(amounts);
       if (!rgb) return null;
-      const color = lab(rgb);
-      const scores = targets.map(t => score(distance(color, t)));
+      const { near, far } = bounds(amounts, halves);
       return { counts: amounts, rgb, hex: toHex(rgb), total: sum(amounts),
-        min: Math.min(...scores), max: Math.max(...scores) };
+        min: score(far), max: score(near) };
     }
 
     // Prefer an equally good no-pour route. Pour animations take longer
@@ -195,6 +327,10 @@
     let best = { counts, moves: [], halves: 0, cost: 0, points: current?.min ?? -1,
       delta: delta(current?.rgb) };
     function consider(amounts, moves, halves, d) {
+      // The representative bowl is a cheap upper bound on the worst score.
+      // Only candidates still in contention need a full uncertainty check.
+      if (score(d) < best.points) return;
+      if (start.rows || start.low) d = bounds(amounts, halves).far;
       const points = score(d);
       const cost = moves.length + 2 * halves;
       if (points < best.points) return;
@@ -230,7 +366,7 @@
         const points = score(d);
         if (points > best.points || (points === best.points && best.halves &&
             Math.ceil(sum(units) / factor) + 3 * k <= best.cost)) {
-          const moves = schedule(units, k, total);
+          const moves = schedule(units, k, total, start.minTotal);
           if (moves?.length && moves.at(-1) !== HALF) consider(amounts, moves, k, d);
         }
         return d;
@@ -241,14 +377,29 @@
       // subtract the paint already present before scheduling whole drops.
       function aim(units) {
         while (units.every(n => n % 2 === 0)) units = units.map(n => n / 2);
+        const weight = sum(units);
         for (let k = 1; k <= 14 && worthTrying(k); k++) {
           const factor = 2 ** k;
           const stride = Math.max(1, factor / 8);
-          for (let scale = stride; scale * sum(units) <= 10 * factor; scale += stride) {
+          const maxScale = 10 * factor / weight;
+          for (let scale = stride; scale <= maxScale; scale += stride) {
             const desired = units.map(n => n * scale);
             const adjusted = desired.map((n, i) => Math.max(0, n - Math.round(counts[i])));
             evaluate(adjusted, k);
             evaluate(desired, k);
+          }
+          // Fractional paint can make an intermediate scale much cheaper.
+          // Anchor one jar at its existing amount plus whole units, then
+          // round only the additions for the others. Keep this fine search
+          // to the same five levels as the neighbourhood search below.
+          if (k <= 5) {
+            for (let i = 0; i < 9; i++) {
+              if (!units[i] || !counts[i]) continue;
+              for (let n = counts[i]; n <= maxScale * units[i]; n++) {
+                const scale = n / units[i];
+                evaluate(units.map((w, j) => Math.max(0, Math.round(w * scale - counts[j]))), k);
+              }
+            }
           }
         }
       }
@@ -269,13 +420,16 @@
 
       for (let k = 1; k <= 5 && worthTrying(k); k++) refine(k, total, evaluate);
     }
+    const steps = stepsFor(best.moves);
+    const longerHistory = start.source === 'auto' && counts.some((n, i) => n !== start.entered[i])
+      ? checkLongerHistory(resolveBowl(values, palette, 'range'), steps, paints, targets) : null;
     return { palette, season: mode, hex, precise, custom: !matches.length,
-      targetCount: targets.length, current, projected: describe(best.counts),
-      direct: describe(direct.counts), steps: stepsFor(best.moves),
+      targetCount: targets.length, start, current, projected: describe(best.counts, best.halves),
+      direct: describe(direct.counts), steps, longerHistory,
       taps: best.moves.length - best.halves, halves: best.halves, allowHalf };
   }
 
-  const api = { recommend, readAmounts, mixer };
+  const api = { recommend, readAmounts, resolveBowl, mixer };
   if (node) module.exports = api;
   else window.Adjust = api;
 })();

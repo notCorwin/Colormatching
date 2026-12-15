@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readAmounts, recommend } = require('../adjust.js');
+const { readAmounts, resolveBowl, recommend } = require('../adjust.js');
 const { palettes } = require('../recipe.js');
 const { lab, score, distance, toHex } = require('../match.user.js');
 
@@ -12,7 +12,7 @@ const pink = [0.8702049853763574, 0.6953104526953291, 0.6726394083416456];
 
 // Independently apply the displayed steps to the original bowl. In
 // particular, a half operation affects *every* jar, including old paint.
-function replay(plan, start, targets) {
+function simulate(plan, start, targets) {
   const counts = start.slice();
   let taps = 0, halves = 0;
   for (const step of plan.steps) {
@@ -35,7 +35,6 @@ function replay(plan, start, targets) {
   assert.equal(plan.taps, taps);
   assert.equal(plan.halves, halves);
   assert.notEqual(plan.steps.at(-1)?.type, 'halve');
-  assert.ok(counts.every((n, i) => Math.abs(n - plan.projected.counts[i]) < 1e-12));
   const rgb = [1, 3, 5].map(offset => {
     let linear = 0, log = 0;
     plan.palette.colors.forEach((hex, i) => {
@@ -45,9 +44,15 @@ function replay(plan, start, targets) {
     });
     return 0.82 * Math.exp(log / total(counts)) + 0.18 * linear / total(counts);
   });
+  const scores = targets.map(t => score(distance(lab(t), lab(rgb))));
+  return { counts, rgb, scores };
+}
+
+function replay(plan, start, targets) {
+  const { counts, rgb, scores } = simulate(plan, start, targets);
+  assert.ok(counts.every((n, i) => Math.abs(n - plan.projected.counts[i]) < 1e-12));
   assert.equal(plan.projected.hex, toHex(rgb));
   assert.ok(rgb.every((v, i) => Math.abs(v - plan.projected.rgb[i]) < 1e-12));
-  const scores = targets.map(t => score(distance(lab(t), lab(rgb))));
   assert.equal(plan.projected.min, Math.min(...scores));
   assert.equal(plan.projected.max, Math.max(...scores));
 }
@@ -149,4 +154,136 @@ test('out-of-palette HEX gives an estimate for the supplied colour', () => {
   assert.equal(p.custom, true);
   assert.ok(p.projected.min > p.current.min && p.projected.max < 100);
   replay(p, start, [[1, 1, 1]]);
+});
+
+const visible = n => n ? String(Math.round(n * 100) / 100) : '';
+const trio = amount => [0, amount, amount, 0, amount, 0, 0, 0, 0];
+
+test('every displayed 1/64 quantity through ten drops decodes, including half-cent ties', () => {
+  for (let units = 0; units <= 640; units++) {
+    const n = units / 64;
+    assert.equal(readAmounts(empty().with(1, visible(n)), palettes.all)[1], n, String(n));
+  }
+  // 0.125 rounds up. It cannot belong to the 0.12 cell.
+  assert.equal(resolveBowl(trio('0.12'), palettes.all).source, 'range');
+  const values = ['×0.13', '.38', '.63', '.88', '０，０６', '0.19', '0.31', '1.13', ''];
+  assert.deepEqual(readAmounts(values, palettes.all),
+    [.125, .375, .625, .875, .0625, .1875, .3125, 1.125, 0]);
+});
+
+test('explicit precision, fractions and the literal override survive inference', () => {
+  for (const value of ['1/8', '１／８', '⅛', '0.125', 0.125]) {
+    assert.deepEqual(readAmounts(trio(value), palettes.all, 'range'), trio(.125));
+  }
+  assert.deepEqual(readAmounts(trio('0.130'), palettes.all), trio(.13));
+  assert.deepEqual(readAmounts(trio('.13'), palettes.all, 'exact'), trio(.13));
+  for (const bad of ['1/0', '0/0', '-1/4', '2/3/8', '2/', '×', '100/2']) {
+    assert.throws(() => readAmounts(trio(bad), palettes.all), e => e.slot === 1);
+  }
+});
+
+test('rounding is resolved before capacity validation', () => {
+  const shown = empty().with(1, '.13').with(7, '9.88');
+  const full = empty().with(1, .125).with(7, 9.875);
+  for (const mode of ['auto', 'seven']) {
+    assert.deepEqual(readAmounts(shown, palettes.all, mode), full);
+  }
+  assert.throws(() => readAmounts(shown, palettes.all, 'exact'), /总量/);
+  assert.throws(() => readAmounts(shown.with(7, '9.89'), palettes.all), /总量/);
+});
+
+test('the three displayed 0.13 jars need just one white drop after three pours', () => {
+  const p = recommend('DEB1AC', Object.freeze(trio('0.13')));
+  assert.deepEqual(p.current.counts, trio(.125));
+  assert.deepEqual(p.steps, [{ type: 'add', counts: empty().with(7, 1) }]);
+  assert.equal(p.projected.min, 100);
+  assert.ok(p.longerHistory.min < 100);
+  replay(p, trio(.125), [pink]);
+});
+
+test('the E97783 route is safe for the real yellow and gold amounts', () => {
+  const rgb = [0.9130078472287748, 0.4671383358468518, 0.5143198379760201];
+  const real = empty().with(0, .125).with(1, .25);
+  const p = recommend('E97783', real.map(visible));
+  assert.equal(p.projected.min, 100);
+  replay(p, real, [rgb]);
+  assert.deepEqual(p.current.counts, real);
+  assert.equal(p.longerHistory.min, 100);
+});
+
+test('seven pours score all eight feasible bowls, including the add-only alternative', () => {
+  const shown = trio('.13');
+  const p = recommend('DEB1AC', shown, 'all', true, 'seven');
+  const direct = recommend('DEB1AC', shown, 'all', false, 'seven');
+  assert.equal(p.start.rows.length, 8);
+  assert.equal(p.projected.min, 100);
+  assert.ok(p.taps <= 8 && p.halves <= 1);
+  assert.equal(direct.halves, 0);
+  const scores = [];
+  for (let mask = 0; mask < 8; mask++) {
+    const real = trio(.125);
+    [1, 2, 4].forEach((i, j) => { if (mask & (1 << j)) real[i] += 1 / 128; });
+    assert.deepEqual(simulate(p, real, [pink]).scores, [100]);
+    scores.push(...simulate(direct, real, [pink]).scores);
+  }
+  assert.equal(direct.projected.min, Math.min(...scores));
+  assert.equal(direct.projected.max, Math.max(...scores));
+  assert.deepEqual(p.direct, direct.projected);
+  assert.throws(() => resolveBowl(Array(9).fill('.88'), palettes.all, 'seven'), /倒半 7 次/);
+});
+
+test('uncertain history respects both the lowest pour volume and the highest fill volume', () => {
+  const start = empty().with(0, '.6');
+  const p = recommend('DEB1AC', start, 'all', true, 'range');
+  assert.equal(p.steps[0].type, 'add');
+  for (const n of [153 / 256, 154 / 256]) {
+    const [points] = simulate(p, start.with(0, n), [pink]).scores;
+    assert.ok(points >= p.projected.min && points <= p.projected.max);
+  }
+  const nearFull = [0, 1, 0, 0, 0, 0, 4, 4, 0];
+  assert.equal(recommend('5AA17D', nearFull, 'all', false, 'range').taps, 0);
+  assert.equal(recommend('5AA17D', nearFull, 'all', false, 'exact').taps, 1);
+});
+
+test('a displayed zero can be residual paint, blank jars stay empty', () => {
+  const shown = empty().with(1, '×0').with(2, '').with(7, '1/2');
+  const p = resolveBowl(shown, palettes.all, 'range');
+  assert.equal(resolveBowl(shown, palettes.all).source, 'range');
+  assert.equal(p.low[1], 0);
+  assert.ok(p.high[1] >= 1 / 256);
+  assert.equal(p.high[2], 0);
+  assert.equal(p.low[7], .5);
+  assert.equal(p.high[7], .5);
+});
+
+test('unknown pour count covers intermediate values as well as the rounding boundaries', () => {
+  const p = recommend('DEB1AC', trio('0.13'), 'all', true, 'range');
+  assert.equal(p.projected.min, 100);
+  assert.ok(p.taps <= 8 && p.halves <= 1);
+  const values = [1 / 8, 33 / 256, 17 / 128, 69 / 512];
+  for (const a of values) for (const b of values) for (const c of values) {
+    const real = empty().with(1, a).with(2, b).with(4, c);
+    assert.deepEqual(simulate(p, real, [pink]).scores, [100]);
+  }
+});
+
+test('all five palettes enclose colour distances across a rounding interval and multiple targets', () => {
+  const { mixer } = require('../adjust.js');
+  const { paintChannels } = require('../match.user.js');
+  const bounds = require('../mix-bounds.js');
+  const shown = ['.13', '.06', '1.19', '0', '.38', '0.5', '1/8', '2', '.25'];
+  const goals = [lab(pink), lab([0.2726303365600219, 0.3307049693765506, 0.614165044052849])];
+  for (const palette of Object.values(palettes)) {
+    const { low, high } = resolveBowl(shown, palette, 'range');
+    const mix = mixer(palette);
+    const { near, far } = bounds(paintChannels(palette.colors), low, high, goals);
+    for (let mask = 0; mask < 512; mask++) {
+      const counts = low.map((n, i) => mask & (1 << i) ? high[i] : n);
+      const color = lab(mix(counts));
+      for (const target of goals) {
+        const d = distance(color, target);
+        assert.ok(near <= d && d <= far);
+      }
+    }
+  }
 });

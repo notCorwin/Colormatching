@@ -3,14 +3,21 @@
   const $ = id => document.getElementById(id);
   const { seasons, swatch, targetHash, readHash, copy } = window.PageUtils;
   const { palettes, parseTarget, amounts } = window.Recipes;
-  const { readAmounts, mixer, recommend } = window.Adjust;
+  const { resolveBowl, mixer, recommend } = window.Adjust;
   const form = $('entry');
   const target = $('target');
+  const amountMode = $('amount-mode');
   const mode = () => form.elements.season.value;
   const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 8 });
   function quantity(n) {
     const rounded = Math.round(n * 1000) / 1000;
     return (Math.abs(rounded - n) > 1e-10 ? '约 ' : ' ') + decimal.format(rounded) + ' 份';
+  }
+  function volumeText(low, high) {
+    if (low === high) return quantity(low);
+    const from = Math.floor(low * 1000) / 1000;
+    const to = Math.ceil(high * 1000) / 1000;
+    return ' ' + decimal.format(from) + '–' + decimal.format(to) + ' 份';
   }
   const sum = values => values.reduce((a, b) => a + b, 0);
   const percent = color => (color.min === color.max ? color.min : color.min + '–' + color.max) + '%';
@@ -32,7 +39,7 @@
     input.placeholder = '0';
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.setAttribute('aria-describedby', 'amount-error');
+    input.setAttribute('aria-describedby', 'amount-tip amount-error');
     label.append(disc, name, input);
     $('amounts').append(label);
     return { label, name, input };
@@ -54,18 +61,46 @@
     tile.querySelector('strong').textContent = hex || fallback;
   }
 
+  function inference(start, palette) {
+    if (start.rows) return '倒半 7 次后有 ' + start.rows.length + ' 组可能的份数，按最低匹配度选方案。';
+    if (start.low) {
+      const reason = amountMode.value === 'auto' ? '无法按 0–6 次倒半还原。' : '';
+      return reason + '按游戏的取整范围计算，颜色预览为估计值。';
+    }
+    const groups = new Map();
+    start.counts.forEach((value, i) => {
+      if (value === start.entered[i]) return;
+      const change = start.entered[i] + ' → ' + value;
+      if (!groups.has(change)) groups.set(change, []);
+      groups.get(change).push(palette.names[i]);
+    });
+    return Array.from(groups, ([change, names]) => names.join('、') + ' ' + change + ' 份').join('。');
+  }
+
   function previewBowl(submit = false) {
     const palette = palettes[mode()];
+    $('amount-tip').textContent = amountMode.value === 'range'
+      ? '罐上显示 ×0 时填 0，没用过的颜色留空。'
+      : amountMode.value === 'exact' ? '按原值计算，支持小数和分数，留空算 0。'
+      : '照填游戏显示的数字，也可填 1/8。留空算 0。';
     $('amount-error').hidden = true;
     $('amount-error').textContent = '';
+    $('amount-info').hidden = true;
+    $('amount-info').textContent = '';
     $('capacity').classList.remove('invalid');
     for (const { input } of jars) input.removeAttribute('aria-invalid');
     try {
-      const values = readAmounts(fields(), palette);
-      jars.forEach(({ label }, i) => label.classList.toggle('active', values[i] > 0));
-      const rgb = mixer(palette)(values);
+      // Keep the original strings: 0.13 can be rounded, 0.130 is explicit.
+      const values = fields();
+      const start = resolveBowl(values, palette, amountMode.value);
+      jars.forEach(({ label }, i) => label.classList.toggle('active', (start.high ?? start.counts)[i] > 0));
+      const rgb = mixer(palette)(start.counts);
       paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
-      $('total').textContent = decimal.format(sum(values));
+      $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
+        '约 ' + decimal.format(Math.round(sum(start.counts) * 100) / 100);
+      const info = inference(start, palette);
+      $('amount-info').textContent = info;
+      $('amount-info').hidden = !info;
       return values;
     } catch (error) {
       paint('before', null, '待核对');
@@ -124,6 +159,7 @@
     for (const id of ['after', 'estimate', 'steps', 'copy-plan', 'note']) $(id).hidden = true;
     $('steps').replaceChildren();
     $('summary').textContent = '';
+    $('recheck').hidden = true;
     $('placeholder').hidden = false;
     document.title = '继续调色 · Colormatching';
   }
@@ -137,23 +173,25 @@
 
   function formatSteps(p) {
     const lines = [];
-    let volume = p.current?.total ?? 0;
+    let { minTotal, maxTotal } = p.start;
     for (let i = 0; i < p.steps.length; i++) {
       const step = p.steps[i];
       if (step.type === 'add') {
-        volume += sum(step.counts);
+        minTotal += sum(step.counts);
+        maxTotal += sum(step.counts);
         lines.push({ text: '加入 ' + amounts(p, step.counts), counts: step.counts });
       } else {
         let times = 1;
         while (p.steps[i + 1]?.type === 'halve') { times++; i++; }
-        volume /= 2 ** times;
+        minTotal /= 2 ** times;
+        maxTotal /= 2 ** times;
         lines.push({ text: '搅匀后点「倒掉一半」' + (times > 1 ? ' ' + times + ' 次' : ''),
-          hint: (times > 1 ? '每次等动画结束再继续。' : '等动画结束。') + '盘中剩余' + quantity(volume) + '。' });
+          hint: (times > 1 ? '每次等动画结束再继续。' : '等动画结束。') + '盘中剩余' + volumeText(minTotal, maxTotal) + '。' });
       }
     }
     if (p.projected.min === 100) lines.push({ text: '搅匀后点「完成」。' });
     else if (lines.length) lines.push({ text: '搅匀后核对颜色，再决定是否完成。' });
-    return lines;
+    return { lines, volume: volumeText(minTotal, maxTotal) };
   }
 
   function stepRow(step, i) {
@@ -199,32 +237,41 @@
     const result = document.createElement('strong');
     result.textContent = percent(p.projected);
     improvement.append(result);
+    const { lines, volume } = formatSteps(p);
     let summary;
     if (p.steps.length) {
       summary = (p.current ? '再加 ' : '加入 ') + p.taps + ' 滴，' +
-        (p.halves ? '倒半 ' + p.halves + ' 次' : '无需倒半') + '。调好后共' + quantity(p.projected.total) + '。';
+        (p.halves ? '倒半 ' + p.halves + ' 次' : '无需倒半') + '。调好后共' + volume + '。';
     } else if (p.projected.min === 100) {
       summary = '已经达到目标，无需再加颜料。';
     } else if (!p.allowHalf) {
-      summary = '只加整滴无法提高匹配度。可以勾选「允许倒掉一半」再试。';
+      summary = '只加整滴无法提高预计最低匹配度。可以勾选「允许倒掉一半」再试。';
     } else {
       summary = '暂时没有找到匹配度更高的调整方法。';
     }
     $('summary').textContent = summary;
     const notes = [];
+    if (p.longerHistory) {
+      notes.push('按此前倒半 0–6 次还原。');
+      if (!p.longerHistory.feasible) notes.push('若已倒半 7 次以上，实际余量可能使这些步骤无法执行。');
+      else if (p.longerHistory.min < p.projected.min) notes.push('若已倒半 7 次以上，预计 ' + percent(p.longerHistory) + '。');
+      $('recheck').hidden = p.longerHistory.feasible && p.longerHistory.min >= p.projected.min;
+    }
+    if (p.start.rows) notes.push('已核对 ' + p.start.rows.length + ' 组可能的份数，色块展示其中一组。');
+    if (p.start.low) notes.push('已考虑每罐显示值的取整误差，匹配度按可能范围保守估计。');
     if (p.custom) notes.push('当前色盘没有对应的游戏题目，已按输入颜色估算。请核对色盘。');
-    if (p.targetCount > 1) notes.push('同一色号有 ' + p.targetCount + ' 个可能的目标，已按最低匹配度选方案。粘贴本题数据可精确计算。');
+    if (p.targetCount > 1) notes.push('同一色号有 ' + p.targetCount + ' 个可能的目标，已按最低匹配度选方案。粘贴本题数据可以确定目标色。');
     if (p.projected.min === 100 && p.projected.hex !== p.hex) notes.push('游戏按色差评分，色号略有不同也能达到 100%。');
-    if (p.halves && p.direct) notes.push('如果不倒半，最高预计 ' + percent(p.direct) + '。');
-    $('note').textContent = notes.join('');
+    if (p.halves && p.direct) notes.push('如果不倒半，预计 ' + percent(p.direct) + '。');
+    $('note-text').textContent = notes.join('');
     $('note').hidden = !notes.length;
-    const lines = formatSteps(p);
     $('steps').replaceChildren(...lines.map(stepRow));
     $('placeholder').hidden = true;
     $('copy-plan').hidden = $('steps').hidden = !lines.length;
     $('copy-plan').onclick = () => copy([
       p.hex + ' · ' + p.palette.label + ' · 预计匹配度 ' + percent(p.projected),
-      '当前份数 ' + (p.current ? amounts(p, p.current.counts) : '空盘'),
+      (p.start.rows || p.start.low ? '输入份数 ' + amounts(p, p.start.entered) :
+        '当前份数 ' + (p.current ? amounts(p, p.current.counts) : '空盘')),
       ...lines.map((s, i) => (i + 1) + '. ' + s.text + (s.hint || '')),
       ...notes,
     ].join('\n'), '调整步骤已复制');
@@ -238,7 +285,7 @@
     busy(true);
     timer = setTimeout(() => {
       try {
-        render(recommend(target.value, values, mode(), $('allow-half').checked));
+        render(recommend(target.value, values, mode(), $('allow-half').checked, amountMode.value));
         if (scroll && matchMedia('(max-width: 760px)').matches) {
           $('result-heading').focus({ preventScroll: true });
           $('comparison').scrollIntoView({ block: 'start' });
@@ -260,6 +307,15 @@
   };
   $('seasons').onchange = update;
   $('amounts').oninput = () => { resetResult(); previewBowl(); };
+  amountMode.onchange = () => {
+    const recalculate = !!plan;
+    resetResult();
+    if (previewBowl() && recalculate) calculate(false);
+  };
+  $('recheck').onclick = () => {
+    amountMode.value = 'range';
+    calculate();
+  };
   $('allow-half').onchange = () => { if (plan) calculate(false); };
   $('reset').onclick = () => {
     for (const { input } of jars) input.value = '';
@@ -270,6 +326,7 @@
     sample = true;
     target.value = '#DEB1AC';
     form.elements.season.value = 'all';
+    amountMode.value = 'auto';
     jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
     $('allow-half').checked = true;
     update();
