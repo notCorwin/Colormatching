@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script defer src="match.user.js"></script>
   <script defer src="recipe.js"></script>
+  <script defer src="hex-input.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -54,9 +55,10 @@
           </div>
           <div class="input">
             <input id="target" name="target" type="text" value="#5AA17D" placeholder="例如 #5AA17D…" autocomplete="off"
-              autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="error">
+              autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="input-tip error">
             <button type="button" id="clear" aria-label="清除输入"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
           </div>
+          <span id="input-tip" hidden>电脑上可直接敲色号，按 Esc 恢复普通输入。</span>
           <p id="error" role="alert" hidden></p>
           <fieldset>
             <legend>游戏色盘</legend>

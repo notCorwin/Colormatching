@@ -165,7 +165,7 @@
     }
   };
   input.oninput = () => { sample = false; resetResult(); $('clear').hidden = !input.value; };
-  input.onfocus = () => { if (sample) input.select(); };
+  bindHexInput(input, () => sample);
   $('seasons').onchange = () => {
     if (sample) input.value = examples[form.elements.season.value];
     if (input.value.trim()) submit();
