@@ -147,6 +147,22 @@ textarea { margin: 20px 5%; width: 90%; border: 1px solid #a2aa9e; border-radius
 #toast { position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--ink); color: white; font-size: 14px; border-radius: 14px; padding: 12px 18px; pointer-events: none; width: max-content; max-width: 90vw }
 #toast:empty { display: none }
 
+:root:has(#site-update) { scroll-padding-bottom: 90px }
+#site-update {
+  position: sticky; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 1;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; max-width: 380px;
+  padding: 5px 14px; margin-bottom: 16px; border: 1px solid #b0cdbb;
+  background: #eaf3e9; color: var(--accent); border-radius: 16px; font-size: 14px;
+  box-shadow: 0 4px 20px #15271d21;
+}
+#site-update a { margin-left: auto }
+#site-update a:hover { text-decoration: underline; text-underline-offset: .26em }
+#site-update button { min-width: 44px; color: #495c52 }
+#site-update ~ #toast { bottom: max(84px, env(safe-area-inset-bottom)) }
+@media (max-height: 380px) {
+  #site-update { position: static }
+}
+
 @media (max-width: 960px) {
   .workspace { gap: 16px }
   .result { padding: 20px 22px 24px }
