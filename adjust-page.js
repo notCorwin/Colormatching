@@ -106,26 +106,19 @@
     tile.querySelector('strong').textContent = hex || fallback;
   }
 
-  function inference(start, palette) {
-    if (!start.low) return '';
-    if (halvings) return '已将份数和取整误差一起减半，颜色预览为估计值。';
-    if (start.minimumHalves === 0) return '不倒半也能得到这组份数。计算时已考虑可能的取整误差。';
-    if (start.minimumHalves === 8) return '若已填全，至少倒半 8 次。已按取整范围计算。';
-    if (start.candidatesAtMinimum) {
-      return '至少倒半 7 次。仅按 7 次就有 ' + start.candidatesAtMinimum + ' 组可能的份数，已按取整范围计算。';
-    }
-    if (start.minimumHalves == null) return '按游戏的取整范围计算，颜色预览为估计值。';
+  function previewNote(start, palette) {
+    if (!start.low || halvings) return '';
     const groups = new Map();
     start.counts.forEach((value, i) => {
       if (value === start.entered[i]) return;
-      const change = start.entered[i] + ' → ' + formatAmount(value);
-      if (!groups.has(change)) groups.set(change, []);
-      groups.get(change).push(palette.names[i]);
+      if (!groups.has(value)) groups.set(value, []);
+      groups.get(value).push(palette.names[i]);
     });
-    const changes = Array.from(groups, ([change, names]) => names.join('、') + ' ' + change + ' 份').join('。');
-    return '至少倒半 ' + start.minimumHalves + ' 次，可能更多。' +
-      (groups.size > 2 ? '预览按最少次数估算。' : changes ? '预览按最少次数估算，' + changes + '。' : '') +
-      '计算时已考虑取整误差。';
+    if (!groups.size) return '';
+    if (groups.size > 2) return '部分份数经过取整，当前色为估算值。';
+    const estimates = Array.from(groups, ([value, names]) =>
+      names.join('、') + (names.length > 1 ? '各 ' : ' ') + decimal.format(value) + ' 份');
+    return '当前色按' + estimates.join('、') + '估算。';
   }
 
   function previewBowl(submit = false) {
@@ -153,7 +146,7 @@
       paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
       $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
         '约 ' + decimal.format(Math.round(sum(start.counts) * 1000) / 1000);
-      const info = blocked || inference(start, palette);
+      const info = blocked || previewNote(start, palette);
       $('amount-info').textContent = info;
       $('amount-info').hidden = !info;
       if (!start.incompatible) return values;
@@ -340,8 +333,10 @@
     const { lines, volume } = formatSteps(p);
     let summary;
     if (p.steps.length) {
-      summary = (p.current ? '再加 ' : '加入 ') + p.taps + ' 滴，' +
-        (p.halves ? '倒半 ' + p.halves + ' 次' : '无需倒半') + '。调好后共' + volume + '。';
+      const actions = ['加入 ' + p.taps + ' 滴'];
+      if (p.halves) actions.push('倒半 ' + p.halves + ' 次');
+      if (p.steps[0].type === 'halve') actions.reverse();
+      summary = actions.join(' · ') + ' · 最终' + volume;
     } else if (p.projected.min === 100) {
       summary = '已经达到目标，无需再加颜料。';
     } else {
@@ -349,17 +344,16 @@
     }
     $('summary').textContent = summary;
     const notes = [];
-    if (p.start.low) notes.push('已考虑每罐显示值的取整误差，匹配度按可能范围保守估计。');
+    if (p.start.low) notes.push('预计匹配度已考虑份数的取整误差。');
     if (p.custom) notes.push('当前色盘没有对应的游戏题目，已按输入颜色估算。请核对色盘。');
     if (p.targetCount > 1) notes.push('同一色号有 ' + p.targetCount + ' 个可能的目标，已按最低匹配度选方案。粘贴本题数据可以确定目标色。');
     if (p.projected.min === 100 && p.projected.hex !== p.hex) notes.push('游戏按色差评分，色号略有不同也能达到 100%。');
-    if (p.halves && p.direct) notes.push('如果不倒半，预计 ' + percent(p.direct) + '。');
     $('note').textContent = notes.join('');
     $('note').hidden = !notes.length;
     $('steps').replaceChildren(...lines.map(stepRow));
     $('shortcut').hidden = !p.shortcut;
-    $('shortcut').textContent = p.shortcut ? '若确认此前倒半不超过 ' + p.shortcut.maxHalves +
-      ' 次，可跳过以上步骤，只加' + amounts(p, p.shortcut.drops) + '，搅匀后完成。' : '';
+    $('shortcut').textContent = p.shortcut ? '若此前倒半不超过 ' + p.shortcut.maxHalves +
+      ' 次，只需加' + amounts(p, p.shortcut.drops) + '，搅匀后点「完成」。' : '';
     $('placeholder').hidden = true;
     $('copy-plan').hidden = $('steps').hidden = !lines.length;
     $('copy-plan').onclick = () => copy([

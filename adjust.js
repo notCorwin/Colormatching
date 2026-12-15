@@ -90,7 +90,7 @@
   function addBlockReason(start) {
     if (start.incompatible) return '这些份数无法从空盘调出，请先核对各罐。';
     if (start.maxTotal + 1 <= limit) return '';
-    if (start.minTotal + 1 > limit) return '剩余容量不足 1 份，请先减半或修改份数。';
+    if (start.minTotal + 1 > limit) return '剩余容量不足 1 份，暂时无法加料。';
     return '考虑取整误差后，再加 1 份可能超量。若知道准确份数，请填分数或至少三位小数。';
   }
 
