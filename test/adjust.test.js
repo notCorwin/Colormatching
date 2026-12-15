@@ -148,10 +148,12 @@ test('ambiguous targets are scored against both unrounded colours', () => {
   replay(precise, start, [colors[0]]);
 
   // A three-line alternative also displays 99–100, but it scores 99
-  // instead of 100 on the first target. Preserve each target's score.
+  // instead of 100 on the first target. Preserve each target's score
+  // while still folding redundant alternating batches.
   const exact = [2, 0, 0, 1, 0, 0, 0, 3, 0];
   const split = recommend('46549D', exact, 'all', 'exact');
   assert.deepEqual(simulate(split, exact, colors).scores, [100, 99]);
+  assert.ok(instructions(split) <= 3);
   const rounded = [0, .5, 1, 0, 2, .5, 0, 1, 0];
   const uncertain = recommend('46549D', rounded.map(visible), 'all', 'infer');
   assert.deepEqual(simulate(uncertain, rounded, colors).scores, [99, 100]);
@@ -212,8 +214,43 @@ test('a busy autumn bowl needs only two batches for all six targets', () => {
   const targets = findTargets(palettes.autumn.colors, '735851').matches.map(m => m.rgb);
   assert.equal(p.targetCount, 6);
   assert.equal(p.projected.min, 100);
-  assert.ok(instructions(p) <= 4 && p.taps <= 14 && p.halves <= 3);
+  assert.ok(instructions(p) <= 3 && p.taps <= 10 && p.halves <= 4);
   replay(p, start, targets);
+});
+
+test('progressive shortening collapses long alternating plans across uncertain bowls without losing score', () => {
+  // Previously 5 rows / 2 pours; certifying pours finds a 3-row / 1-pour route.
+  const blueStart = ['0.13', '', '', '', '', '0.25', '1', '', ''];
+  const blue = recommend('4359A3', blueStart, 'winter', 'infer');
+  const blueTargets = findTargets(palettes.winter.colors, '4359A3').matches.map(m => m.rgb);
+  assert.equal(blue.projected.min, 100);
+  assert.ok(instructions(blue) <= 3 && blue.halves <= 1);
+  assert.ok(simulate(blue, blue.start.low, blueTargets).scores.every(s => s === 100));
+  assert.ok(simulate(blue, blue.start.high, blueTargets).scores.every(s => s === 100));
+
+  // Previously 5 rows / 9 taps; consecutive pours reduce this to 2 rows / 8 taps.
+  const warmStart = ['1', '1.75', '', '0.75', '0.5', '', '1', '0.5', '1'];
+  const warm = recommend('BE654A', warmStart, 'autumn', 'infer');
+  const warmTargets = findTargets(palettes.autumn.colors, 'BE654A').matches.map(m => m.rgb);
+  assert.equal(warm.projected.min, 100);
+  assert.ok(instructions(warm) <= 2 && warm.taps <= 8 && warm.halves <= 3);
+  assert.ok(simulate(warm, warm.start.low, warmTargets).scores.every(s => s === 100));
+  assert.ok(simulate(warm, warm.start.high, warmTargets).scores.every(s => s === 100));
+
+  // Previously exhausted the shortening budget and stayed at 11 rows (5 pours, 16 taps)
+  // and 9 rows (5 pours, 14 taps) for the six-target #735851 autumn HEX.
+  const sixTargets = findTargets(palettes.autumn.colors, '735851').matches.map(m => m.rgb);
+  const crowded = recommend('735851', ['1', '1', '', '1', '1', '1', '', '', ''], 'autumn', 'infer');
+  assert.equal(crowded.projected.min, 100);
+  assert.ok(instructions(crowded) <= 4 && crowded.halves <= 4 && crowded.taps <= 13);
+  assert.ok(simulate(crowded, crowded.start.low, sixTargets).scores.every(s => s === 100));
+  assert.ok(simulate(crowded, crowded.start.high, sixTargets).scores.every(s => s === 100));
+
+  const mixed = recommend('735851', ['1', '', '', '0.5', '0.25', '', '0.25', '', '0.75'], 'autumn', 'infer');
+  assert.equal(mixed.projected.min, 100);
+  assert.ok(instructions(mixed) <= 3 && mixed.halves <= 5);
+  assert.ok(simulate(mixed, mixed.start.low, sixTargets).scores.every(s => s === 100));
+  assert.ok(simulate(mixed, mixed.start.high, sixTargets).scores.every(s => s === 100));
 });
 
 test('a custom colour below 100 can use fewer batches without lowering the score', () => {
@@ -527,7 +564,7 @@ test('shortening an inferred recipe preserves its guarantee for longer histories
   const p = recommend(JSON.stringify(rgb), shown, 'spring');
   assert.equal(p.projected.min, 100);
   assert.deepEqual(p.longerHistory, { feasible: true, min: 100, max: 100 });
-  assert.ok(instructions(p) <= 5 && p.taps <= 10 && p.halves <= 3);
+  assert.ok(instructions(p) <= 4 && p.halves <= 3 && p.taps <= 12);
   replay(p, p.start.counts, [rgb]);
 });
 

@@ -12,6 +12,28 @@
   const sum = counts => counts.reduce((a, b) => a + b, 0);
   const empty = () => Array(9).fill(0);
   const HALF = -1;
+  // Rank equal-score plans by numbered instruction rows, pours and taps.
+  // Each batch switch adds a row; pour animations cost more than drops.
+  const ROW_WEIGHT = 5;
+  const POUR_WEIGHT = 3;
+  const planCost = (rows, halves, taps) => ROW_WEIGHT * rows + POUR_WEIGHT * halves + taps;
+  const stepRows = steps => steps.filter((step, i) => step.type !== steps[i - 1]?.type).length;
+  function moveRows(moves) {
+    let rows = 0, prev = 0;
+    for (const move of moves) {
+      const kind = move === HALF ? 1 : 2;
+      if (kind !== prev) { rows++; prev = kind; }
+    }
+    return rows;
+  }
+  function comparePlan(rA, hA, tA, rB, hB, tB) {
+    return planCost(rA, hA, tA) - planCost(rB, hB, tB) || rA - rB || hA - hB || tA - tB;
+  }
+  function maxConsecutiveHalves(total) {
+    let n = 0;
+    while (canHalve(total)) { n++; total /= 2; }
+    return n;
+  }
 
   // Keep the precision of taps and cuts when another jar changes. Plain
   // data also survives structured cloning into the calculation worker.
@@ -411,121 +433,278 @@
     return ranges;
   }
 
+  // Exact algebraic batch folding: moving drops before a pour run by
+  // multiplying by 2^gap keeps the exact final colour while merging rows.
+  function foldPlan(start, plan, checkFold) {
+    let best = plan;
+    let bestRows = stepRows(best.steps);
+    const k = plan.halves;
+    const stages = Array.from({ length: k + 1 }, () => empty());
+    let index = 0;
+    for (const step of plan.steps) {
+      if (step.type === 'halve') index++;
+      else for (let i = 0; i < 9; i++) stages[index][i] += step.counts[i];
+    }
+    let improved = true;
+    while (improved) {
+      improved = false;
+      for (let j = k - 1; j >= 1; j--) {
+        if (!sum(stages[j])) continue;
+        for (let a = j - 1; a >= 0; a--) {
+          if (a > 0 && !sum(stages[a])) continue;
+          const factor = 2 ** (j - a);
+          const candidate = stages.map(s => s.slice());
+          for (let i = 0; i < 9; i++) {
+            candidate[a][i] += candidate[j][i] * factor;
+            candidate[j][i] = 0;
+          }
+          let min = start.minTotal, max = start.maxTotal, ok = true;
+          const steps = [];
+          let taps = 0;
+          for (let s = 0; s <= k; s++) {
+            const drops = sum(candidate[s]);
+            if (drops) {
+              min += drops;
+              max += drops;
+              if (max > limit) { ok = false; break; }
+              steps.push({ type: 'add', counts: candidate[s] });
+              taps += drops;
+            }
+            if (s < k) {
+              if (!canHalve(min)) { ok = false; break; }
+              steps.push({ type: 'halve' });
+              min /= 2;
+              max /= 2;
+            }
+          }
+          if (!ok) continue;
+          const rows = stepRows(steps);
+          if (comparePlan(rows, k, taps, bestRows, best.halves, best.taps) < 0) {
+            const checked = checkFold(steps);
+            if (checked) {
+              for (let s = 0; s <= k; s++) stages[s] = candidate[s];
+              best = { ...best, steps, taps, halves: k, ...checked };
+              bestRows = rows;
+              improved = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   // The colour search works in final ratios. It can miss a shorter route
-  // within the same score band, especially one with consecutive pours.
-  // Search by the number of instructions the player sees, keeping the
-  // original route as a fallback and as a cap on both taps and pours.
-  function shorten(start, paints, windows, plan, verify) {
-    const rows = plan.steps.filter((step, i) => step.type !== plan.steps[i - 1]?.type).length;
+  // within the same score band, especially one with consecutive pours or
+  // fewer addition batches. Search by combined step cost (rows, pours and
+  // taps) in progressive passes, keeping the original route as fallback.
+  function shorten(start, paints, windows, plan, verify, checkFold) {
+    let best = foldPlan(start, plan, checkFold);
+    let bestRows = stepRows(best.steps);
+    let bestCost = planCost(bestRows, best.halves, best.taps);
     const goal = {
       low: [0, 1, 2].map(j => Math.max(...windows.map(w => w.low[j]))),
       high: [0, 1, 2].map(j => Math.min(...windows.map(w => w.high[j]))),
     };
+    if (goal.low.some((low, j) => low > goal.high[j])) return best;
     const ranges = paintRanges(paints);
-    const all = ranges[0];
+    // Pre-sort remaining jars per channel so perJar caps tighten bounds.
+    const sortedLow = [], sortedHigh = [];
+    for (let i = 0; i < ranges.length; i++) {
+      const rest = ranges.slice(i).map(r => paints[r.slot]);
+      sortedLow.push([0, 1, 2, 3, 4, 5].map(c => rest.map(p => p[c]).sort((a, b) => a - b)));
+      sortedHigh.push([0, 1, 2, 3, 4, 5].map(c => rest.map(p => p[c]).sort((a, b) => b - a)));
+    }
+    function minSum(i, c, left, perJar) {
+      if (left <= perJar) return left * sortedLow[i][c][0];
+      const values = sortedLow[i][c];
+      let total = 0, rem = left;
+      for (let k = 0; rem > 0; k++) {
+        const take = rem < perJar ? rem : perJar;
+        total += take * values[k];
+        rem -= take;
+      }
+      return total;
+    }
+    function maxSum(i, c, left, perJar) {
+      if (left <= perJar) return left * sortedHigh[i][c][0];
+      const values = sortedHigh[i][c];
+      let total = 0, rem = left;
+      for (let k = 0; rem > 0; k++) {
+        const take = rem < perJar ? rem : perJar;
+        total += take * values[k];
+        rem -= take;
+      }
+      return total;
+    }
     const base = paints[0].map((_, j) => sum(paints.map((p, i) => p[j] * start.counts[i])));
-    const groups = [], steps = [];
-    // Count complete score checks more heavily than partial assignments.
-    // Custom colours can have very wide windows and pass most RGB filters.
-    let budget = 1_250_000;
-    let halves, taps, bowl, inverseTotal;
-    let result = plan;
+    const initialHalves = maxConsecutiveHalves(start.minTotal);
 
-    // Unassigned drops in this batch can use only the remaining jars.
-    // Earlier batches can still use any jar. Bound both linear and log
-    // contributions, since the game's mixer combines the two means.
-    function channel(raw, absorption) {
-      return 0.82 * Math.exp(-absorption * inverseTotal) + 0.18 * raw * inverseTotal;
-    }
-    function outside(j, raw, absorption, { low, high }, left, earlier) {
-      return channel(raw + left * high[j] + earlier * all.high[j],
-        absorption + left * low[j + 3] + earlier * all.low[j + 3]) < goal.low[j] ||
-        channel(raw + left * low[j] + earlier * all.low[j],
-          absorption + left * high[j + 3] + earlier * all.high[j + 3]) > goal.high[j];
-    }
-
-    // Fill the last (heaviest) batch first. Only a complete recipe is
-    // scored, using the original unrounded targets and all possible bowls.
-    function assign(index, i, left, r, g, b, x, y, z) {
-      if (--budget < 0) return true;
-      const group = groups[index], range = ranges[i];
-      const { weight, earlier, perJar } = group;
-      if (left > (ranges.length - i) * perJar) return false;
-      const mass = left * weight;
-      if (outside(0, r, x, range, mass, earlier) || outside(1, g, y, range, mass, earlier) ||
-          outside(2, b, z, range, mass, earlier)) return false;
-      if (!left) {
-        if (index) return assign(index - 1, 0, groups[index - 1].size, r, g, b, x, y, z);
-        budget -= 10;
-        const checked = verify(bowl, halves, steps);
-        if (!checked) return false;
-        result = { steps, taps, halves, ...checked };
-        return true;
-      }
-      const { slot } = range, paint = paints[slot], before = bowl[slot];
-      const least = Math.max(0, left - (ranges.length - i - 1) * perJar);
-      for (let n = least; n <= left && n <= perJar; n++) {
-        const v = n * weight;
-        group.counts[slot] = n;
-        bowl[slot] = before + v;
-        if (assign(index, n === left ? 0 : i + 1, left - n,
-          r + v * paint[0], g + v * paint[1], b + v * paint[2],
-          x + v * paint[3], y + v * paint[4], z + v * paint[5])) return true;
-      }
-      group.counts[slot] = 0;
-      bowl[slot] = before;
-      return false;
-    }
-
-    // A useful plan ends with an addition. Counting backwards, every even
-    // row is a run of pours and every odd row is a batch of whole drops.
-    function layout(rows, cuts, drops, min, max, earlier) {
-      if (--budget < 0) return true;
-      if (rows % 2 === 0) {
-        const before = steps.length;
-        for (let n = 1; n <= cuts - rows / 2 + 1 && canHalve(min); n++) {
-          steps.push({ type: 'halve' });
-          min /= 2;
-          max /= 2;
-          if (rows === 2 && n < cuts) continue;
-          if (layout(rows - 1, cuts - n, drops, min, max, earlier)) return true;
+    function buildTasks(minSize, maxSize) {
+      const tasks = [];
+      for (let size = minSize; size <= Math.min(maxSize, bestRows); size++) {
+        const minH = Math.floor(size / 2);
+        const minT = Math.ceil(size / 2);
+        if (size % 2 === 0 && !initialHalves) continue;
+        // At most five consecutive pours can ever occur from <= 10.001 drops.
+        const legalMaxH = size % 2 === 0 ? initialHalves + 5 * (minH - 1) : 5 * minH;
+        const maxH = Math.min(legalMaxH, best.halves + 2,
+          Math.floor((bestCost - ROW_WEIGHT * size - minT) / POUR_WEIGHT));
+        for (let h = minH; h <= maxH; h++) {
+          const maxT = Math.min(10 * minT, bestCost - ROW_WEIGHT * size - POUR_WEIGHT * h);
+          for (let t = minT; t <= maxT; t++) {
+            if (comparePlan(size, h, t, bestRows, best.halves, best.taps) < 0) {
+              tasks.push({ size, halves: h, taps: t });
+            }
+          }
         }
-        steps.length = before;
-        return false;
       }
-      const weight = 2 ** -cuts;
-      // Two drops before a pour can be replaced by one afterwards (four
-      // before two pours, etc.). Skip these duplicates only if removing
-      // that drop from the bowl would still allow the last pour.
-      const previous = groups.at(-1);
-      if (previous) previous.perJar = canHalve(2 * (min - 1)) ? weight / previous.weight - 1 : previous.size;
-      const available = drops - (rows - 1) / 2;
-      for (let n = rows === 1 ? drops : 1; n <= available && max + n <= limit; n++) {
-        const counts = empty();
-        groups.push({ size: n, weight, earlier, perJar: n, counts });
-        steps.push({ type: 'add', counts });
-        if (rows === 1) {
-          inverseTotal = 1 / (sum(bowl) + earlier + n);
-          if (assign(groups.length - 1, 0, n, ...base.map(v => v / 2 ** halves))) return true;
-        } else if (layout(rows - 1, cuts, drops - n, min + n, max + n, earlier + n * weight)) {
+      tasks.sort((a, b) => comparePlan(a.size, a.halves, a.taps, b.size, b.halves, b.taps));
+      return tasks;
+    }
+
+    function runTask({ size, halves, taps }, nodeCap) {
+      const bowl = start.counts.map(n => n / 2 ** halves);
+      const baseScaled = base.map(v => v / 2 ** halves);
+      const groups = [], steps = [];
+      let budget = nodeCap;
+      let inverseTotal, found = null;
+      const charge = () => { budget -= 10; };
+
+      // Unassigned drops in this batch can use only the remaining jars,
+      // capped at perJar per jar. Earlier batches use precomputed tight bounds.
+      function channel(raw, absorption) {
+        return 0.82 * Math.exp(-absorption * inverseTotal) + 0.18 * raw * inverseTotal;
+      }
+      function outside(j, raw, absorption, i, left, weight, perJar, eMin, eMax) {
+        return channel(raw + maxSum(i, j, left, perJar) * weight + eMax[j],
+          absorption + minSum(i, j + 3, left, perJar) * weight + eMin[j + 3]) < goal.low[j] ||
+          channel(raw + minSum(i, j, left, perJar) * weight + eMin[j],
+            absorption + maxSum(i, j + 3, left, perJar) * weight + eMax[j + 3]) > goal.high[j];
+      }
+
+      // Fill the last (heaviest) batch first. Only a complete recipe is
+      // scored, using the original unrounded targets and all possible bowls.
+      function assign(index, i, left, r, g, b, x, y, z) {
+        if (--budget < 0) return true;
+        const group = groups[index], range = ranges[i];
+        const { weight, perJar, eMin, eMax } = group;
+        if (left > (ranges.length - i) * perJar) return false;
+        if (outside(0, r, x, i, left, weight, perJar, eMin, eMax) ||
+            outside(1, g, y, i, left, weight, perJar, eMin, eMax) ||
+            outside(2, b, z, i, left, weight, perJar, eMin, eMax)) return false;
+        if (!left) {
+          if (index) return assign(index - 1, 0, groups[index - 1].size, r, g, b, x, y, z);
+          const checked = verify(bowl, halves, steps, charge);
+          if (!checked) return false;
+          found = {
+            steps: steps.map(s => s.type === 'halve' ? { type: 'halve' } : { type: 'add', counts: s.counts.slice() }),
+            taps, halves, ...checked,
+          };
           return true;
         }
-        steps.pop();
-        groups.pop();
+        const { slot } = range, paint = paints[slot], before = bowl[slot];
+        const least = Math.max(0, left - (ranges.length - i - 1) * perJar);
+        for (let n = least; n <= left && n <= perJar; n++) {
+          const v = n * weight;
+          group.counts[slot] = n;
+          bowl[slot] = before + v;
+          if (assign(index, n === left ? 0 : i + 1, left - n,
+            r + v * paint[0], g + v * paint[1], b + v * paint[2],
+            x + v * paint[3], y + v * paint[4], z + v * paint[5])) return true;
+        }
+        group.counts[slot] = 0;
+        bowl[slot] = before;
+        return false;
       }
-      return false;
+
+      // A useful plan ends with an addition. Counting backwards, every even
+      // row is a run of pours and every odd row is a batch of whole drops.
+      function layout(rows, cuts, drops, min, max, earlier) {
+        if (--budget < 0) return true;
+        if (rows % 2 === 0) {
+          const before = steps.length;
+          for (let n = 1; n <= cuts - rows / 2 + 1 && canHalve(min); n++) {
+            steps.push({ type: 'halve' });
+            min /= 2;
+            max /= 2;
+            if (rows === 2 && n < cuts) continue;
+            if (layout(rows - 1, cuts - n, drops, min, max, earlier)) return true;
+          }
+          steps.length = before;
+          return false;
+        }
+        const weight = 2 ** -cuts;
+        // Two drops before a pour can be replaced by one afterwards (four
+        // before two pours, etc.). Skip these duplicates only if removing
+        // that drop from the bowl would still allow the last pour.
+        const previous = groups.at(-1);
+        if (previous) {
+          previous.perJar = canHalve(2 * (min - 1))
+            ? Math.min(previous.size, weight / previous.weight - 1) : previous.size;
+        }
+        const available = drops - (rows - 1) / 2;
+        for (let n = rows === 1 ? drops : 1; n <= available && max + n <= limit; n++) {
+          const counts = empty();
+          groups.push({ size: n, weight, earlier, perJar: n, counts });
+          steps.push({ type: 'add', counts });
+          if (rows === 1) {
+            for (let gi = 0; gi < groups.length; gi++) {
+              const eMin = [0, 0, 0, 0, 0, 0], eMax = [0, 0, 0, 0, 0, 0];
+              for (let k = 0; k < gi; k++) {
+                const g = groups[k];
+                for (let c = 0; c < 6; c++) {
+                  eMin[c] += minSum(0, c, g.size, g.perJar) * g.weight;
+                  eMax[c] += maxSum(0, c, g.size, g.perJar) * g.weight;
+                }
+              }
+              groups[gi].eMin = eMin;
+              groups[gi].eMax = eMax;
+            }
+            inverseTotal = 1 / (sum(bowl) + earlier + n);
+            if (assign(groups.length - 1, 0, n, ...baseScaled)) return true;
+          } else if (layout(rows - 1, cuts, drops - n, min + n, max + n, earlier + n * weight)) {
+            return true;
+          }
+          steps.pop();
+          groups.pop();
+        }
+        return false;
+      }
+
+      layout(size, halves, taps, start.minTotal, start.maxTotal, 0);
+      return { found, timedOut: budget < 0, used: nodeCap - Math.max(0, budget) };
     }
 
-    for (let size = 2; size <= rows; size++) {
-      for (halves = Math.floor(size / 2); halves <= plan.halves; halves++) {
-        bowl = start.counts.map(n => n / 2 ** halves);
-        for (taps = Math.ceil(size / 2); taps <= plan.taps; taps++) {
-          if (size === rows && halves === plan.halves && taps === plan.taps) return plan;
-          if (layout(size, halves, taps, start.minTotal, start.maxTotal, 0)) return result;
+    function searchRange(minSize, maxSize, caps, totalBudget) {
+      let pending = buildTasks(minSize, maxSize);
+      for (const cap of caps) {
+        if (!pending.length || totalBudget <= 0) break;
+        const next = [];
+        for (const task of pending) {
+          if (totalBudget <= 0) break;
+          if (comparePlan(task.size, task.halves, task.taps, bestRows, best.halves, best.taps) >= 0) break;
+          const { found, timedOut, used } = runTask(task, Math.min(cap, totalBudget));
+          totalBudget -= used;
+          if (found) {
+            best = found;
+            bestRows = task.size;
+            bestCost = planCost(bestRows, best.halves, best.taps);
+            break;
+          }
+          if (timedOut) next.push(task);
         }
+        pending = next;
       }
+      return totalBudget;
     }
-    return plan;
+
+    // Search up to two addition batches (rows 2..4) first so slow multi-batch
+    // tasks never starve short plans. Revisit longer rows only if needed.
+    const remaining = searchRange(2, 4, [5_000, 30_000, 80_000], 1_600_000);
+    if (bestRows >= 5 && remaining > 0) searchRange(5, bestRows, [5_000, 25_000], Math.min(remaining, 400_000));
+    return best;
   }
 
   function recommend(input, values, season = 'all', amountMode = 'auto', halvings = 0) {
@@ -548,31 +727,45 @@
     for (const a of targets) {
       for (const b of targets) ceiling = Math.min(ceiling, score(distance(a, b) / 2));
     }
-    function delta(rgb) {
+    const bonusCeiling = (targets.length - 1) * 100 + ceiling;
+    function delta(rgb, goals = targets) {
       if (!rgb) return Infinity;
       const color = lab(rgb);
       let worst = 0;
-      for (const t of targets) worst = Math.max(worst, distance(color, t));
+      for (const t of goals) worst = Math.max(worst, distance(color, t));
       return worst;
+    }
+    function targetScoreSum(rgb, amounts, halves, minPoints, guaranteed) {
+      if (!rgb || minPoints < 0) return -1;
+      if (targets.length === 1 || minPoints === 100) return minPoints * targets.length;
+      if (guaranteed && (start.rows || start.low)) {
+        let totalScore = 0;
+        for (const t of targets) totalScore += score(bounds(amounts, halves, true, [t]).far);
+        return totalScore;
+      }
+      const color = lab(rgb);
+      let totalScore = 0;
+      for (const t of targets) totalScore += score(distance(color, t));
+      return totalScore;
     }
 
     // A single interval can overestimate the error enough to discard a
-    // short recipe. Prove 100% on smaller boxes before asking for extra
-    // pours. If the proof budget runs out, keep the wider bound.
-    function certifyPerfect(low, high, box) {
+    // short recipe. Prove the target score on smaller boxes before asking
+    // for extra pours. If the proof budget runs out, keep the wider bound.
+    function certifyScore(low, high, box, goalPoints, goals = targets) {
       let remaining = 512;
       function visit(lo, hi, { near, far }) {
-        if (score(far) === 100) return far;
-        if (score(near) < 100 || --remaining < 0) return Infinity;
+        if (score(far) >= goalPoints) return far;
+        if (score(near) < goalPoints || --remaining < 0) return Infinity;
         let i = 0;
         for (let j = 1; j < 9; j++) if (hi[j] - lo[j] > hi[i] - lo[i]) i = j;
         const mid = (lo[i] + hi[i]) / 2;
         if (mid === lo[i] || mid === hi[i]) return Infinity;
         const left = hi.slice(), right = lo.slice();
         left[i] = right[i] = mid;
-        const a = visit(lo, left, distanceBounds(paints, lo, left, targets));
+        const a = visit(lo, left, distanceBounds(paints, lo, left, goals));
         if (!Number.isFinite(a)) return Infinity;
-        return Math.max(a, visit(right, hi, distanceBounds(paints, right, hi, targets)));
+        return Math.max(a, visit(right, hi, distanceBounds(paints, right, hi, goals)));
       }
       return Math.min(box.far, visit(low, high, box));
     }
@@ -585,8 +778,14 @@
       if (start.low) {
         const low = replay(start.low), high = replay(start.high);
         const box = distanceBounds(paints, low, high, goals);
-        if (certify && ceiling === 100 && score(box.far) < 100 && score(delta(mix(amounts))) === 100) {
-          box.far = certifyPerfect(low, high, box);
+        if (certify) {
+          const goalPoints = score(delta(mix(amounts), goals));
+          if (score(box.far) < goalPoints) {
+            box.far = certifyScore(low, high, box, goalPoints, goals);
+            if (typeof certify === 'number' && certify < goalPoints && score(box.far) < certify) {
+              box.far = certifyScore(low, high, box, certify, goals);
+            }
+          }
         }
         return box;
       }
@@ -601,21 +800,27 @@
       }
       return { near, far };
     }
-    function describe(amounts, halves = 0) {
+    function describe(amounts, halves = 0, minGoal = true) {
       const rgb = mix(amounts);
       if (!rgb) return null;
-      const { near, far } = bounds(amounts, halves, true);
+      const { near, far } = bounds(amounts, halves, minGoal);
       return { counts: amounts, rgb, hex: toHex(rgb), total: sum(amounts),
         min: score(far), max: score(near) };
     }
 
-    // Prefer an equally good no-pour route. Pour animations take longer
-    // than taps, so count each pour as three taps for other ties.
+    // Prefer an equally good no-pour route. Otherwise rank ties by combined
+    // step cost (numbered rows, pours and taps), never trading away per-target scores.
     const current = describe(counts);
     let quickAdd;
-    let best = { counts, moves: [], halves: 0, cost: 0, points: current?.min ?? -1,
-      delta: delta(current?.rgb) };
-    function consider(amounts, moves, halves, d) {
+    const currentPoints = current?.min ?? -1;
+    let best = {
+      counts, moves: [], rows: 0, halves: 0, taps: 0, cost: 0,
+      points: currentPoints,
+      bonus: targetScoreSum(current?.rgb, counts, 0, currentPoints, true),
+      delta: delta(current?.rgb),
+    };
+    const atCeiling = () => best.points === ceiling && best.bonus >= bonusCeiling;
+    function consider(amounts, moves, halves, d, rgb) {
       // The representative bowl is a cheap upper bound on the worst score.
       // Only candidates still in contention need a full uncertainty check.
       const previewScore = score(d);
@@ -624,26 +829,42 @@
       // displace the plan that covers every possible history.
       if (!halves && !halvings && start.minimumHalves <= 7 && previewScore === 100 &&
           (!quickAdd || moves.length < quickAdd.length)) quickAdd = moves.slice();
-      if (start.rows || start.low) d = bounds(amounts, halves, !halves).far;
-      const points = score(d);
-      const cost = moves.length + 2 * halves;
-      if (points < best.points) return;
-      if (points === best.points) {
-        if (!best.halves && halves) return;
-        if (cost > best.cost || (cost === best.cost && d >= best.delta)) return;
+      const rows = moveRows(moves);
+      const taps = moves.length - halves;
+      const cost = planCost(rows, halves, taps);
+      const previewBonus = targetScoreSum(rgb ?? mix(amounts), amounts, halves, previewScore, false);
+      if (previewScore === best.points) {
+        if (previewBonus < best.bonus) return;
+        if (previewBonus === best.bonus) {
+          if (!best.halves && halves) return;
+          if (comparePlan(rows, halves, taps, best.rows, best.halves, best.taps) > 0) return;
+        }
       }
-      best = { counts: amounts.slice(), moves: moves.slice(), halves, cost, points, delta: d };
+      if (start.rows || start.low) d = bounds(amounts, halves, best.points > 0 ? best.points : true).far;
+      const points = score(d);
+      if (points < best.points) return;
+      const bonus = targetScoreSum(rgb ?? mix(amounts), amounts, halves, points, true);
+      if (points === best.points) {
+        if (bonus < best.bonus) return;
+        if (bonus === best.bonus) {
+          if (!best.halves && halves) return;
+          const diff = comparePlan(rows, halves, taps, best.rows, best.halves, best.taps);
+          if (diff > 0 || (diff === 0 && d >= best.delta)) return;
+        }
+      }
+      best = { counts: amounts.slice(), moves: moves.slice(), rows, halves, taps, cost, points, bonus, delta: d };
     }
 
     // Exhaust every combination that fits without pouring, not permutations.
     const bowl = counts.slice(), path = [];
     function addOnly(start) {
-      if (total + path.length + 1 > limit || (best.points === ceiling && path.length >= best.cost)) return;
+      if (total + path.length + 1 > limit || (atCeiling() && path.length >= best.taps)) return;
       for (let i = start; i < 9; i++) {
         const before = bowl[i];
         bowl[i]++;
         path.push(i);
-        consider(bowl, path, 0, delta(mix(bowl)));
+        const rgb = mix(bowl);
+        consider(bowl, path, 0, delta(rgb), rgb);
         addOnly(i);
         path.pop();
         bowl[i] = before;
@@ -651,17 +872,22 @@
     }
     addOnly(0);
     const direct = best;
-    if (best.points < ceiling) {
-      const worthTrying = k => best.points < ceiling || 3 * k < best.cost;
+    const minHalveRows = canHalve(start.minTotal) ? 2 : 3;
+    const minHalveTaps = Math.ceil(minHalveRows / 2);
+    if (!atCeiling()) {
+      const worthAim = k => !atCeiling() || planCost(minHalveRows, k, minHalveTaps) <= best.cost;
+      const worthRefine = k => !atCeiling() || POUR_WEIGHT * k < POUR_WEIGHT * best.halves + best.taps;
       function evaluate(units, k) {
         const factor = 2 ** k;
         const amounts = units.map((n, i) => (n + counts[i]) / factor);
-        const d = delta(mix(amounts));
+        const rgb = mix(amounts);
+        const d = delta(rgb);
         const points = score(d);
-        if (points > best.points || (points === best.points && best.halves &&
-            Math.ceil(sum(units) / factor) + 3 * k <= best.cost)) {
+        if (points > best.points || (points === best.points && (
+            (targets.length > 1 && points < 100 && targetScoreSum(rgb, amounts, k, points, false) > best.bonus) ||
+            (best.halves && planCost(minHalveRows, k, Math.max(minHalveTaps, Math.ceil(sum(units) / factor))) <= best.cost)))) {
           const moves = schedule(units, k, total, start.minTotal);
-          if (moves?.length && moves.at(-1) !== HALF) consider(amounts, moves, k, d);
+          if (moves?.length && moves.at(-1) !== HALF) consider(amounts, moves, k, d, rgb);
         }
         return d;
       }
@@ -672,7 +898,7 @@
       function aim(units) {
         while (units.every(n => n % 2 === 0)) units = units.map(n => n / 2);
         const weight = sum(units);
-        for (let k = 1; k <= 14 && worthTrying(k); k++) {
+        for (let k = 1; k <= 14 && worthAim(k); k++) {
           const factor = 2 ** k;
           const stride = Math.max(1, factor / 8);
           const maxScale = 10 * factor / weight;
@@ -707,14 +933,14 @@
         }).sort((a, b) => a.d - b.d)[0];
         aim(nearest.units);
       }
-      // All exact-hex mixtures have already been tried above.
-      if (targets.length > 1 && ceiling === 100 && best.points < ceiling &&
-          !matches.some(m => score(delta(m.rgb)) === 100)) {
+      // Try a centred nearby mixture when exact-hex mixtures cannot reach 100%
+      // across all possible targets and the current rounding interval.
+      if (targets.length > 1 && ceiling === 100 && best.points < ceiling) {
         const shared = solver.nearbyUnits(palette.colors, filter, delta);
         if (shared) aim(shared);
       }
 
-      for (let k = 1; k <= 5 && worthTrying(k); k++) refine(k, total, evaluate);
+      for (let k = 1; k <= 5 && worthRefine(k); k++) refine(k, total, evaluate);
     }
     const history = start.source === 'auto' && counts.some((n, i) => n !== start.entered[i])
       ? resolveBowl(values, palette, 'range', halvings) : null;
@@ -730,17 +956,23 @@
       const required = min === max ? null : targets.map(t =>
         score(bounds(best.counts, best.halves, false, [t]).near));
       const windows = targets.map((t, i) => solver.scoreWindow(t, required?.[i] ?? min));
-      plan = shorten(start, paints, windows, original, (amounts, halves, steps) => {
-        if (score(delta(mix(amounts))) < min) return;
-        const projected = describe(amounts, halves);
-        if (projected.min < min || projected.max < max) return;
-        if (required && projected.min < max &&
-            targets.some((t, i) => score(bounds(amounts, halves, false, [t]).far) < required[i])) return;
-        const longerHistory = checkHistory(steps);
+      const checkFold = nextSteps => {
+        const longerHistory = checkHistory(nextSteps);
         if (original.longerHistory?.feasible &&
             (!longerHistory.feasible || longerHistory.min < original.longerHistory.max)) return;
-        return { projected, longerHistory };
-      });
+        return { longerHistory };
+      };
+      plan = shorten(start, paints, windows, original, (amounts, halves, steps, charge) => {
+        if (score(delta(mix(amounts))) < min) return;
+        charge?.();
+        const projected = describe(amounts, halves, min);
+        if (projected.min < min || projected.max < max) return;
+        if (required && projected.min < max &&
+            targets.some((t, i) => score(bounds(amounts, halves, required[i], [t]).far) < required[i])) return;
+        const folded = checkFold(steps);
+        if (!folded) return;
+        return { projected, ...folded };
+      }, checkFold);
     }
     let shortcut;
     if (quickAdd && quickAdd.length < plan.taps + plan.halves) {
