@@ -1,10 +1,12 @@
 # Colormatching 满分配方
 
+[在线查询配方](https://notcorwin.github.io/Colormatching/) · [安装用户脚本](https://notcorwin.github.io/Colormatching/match.user.js)
+
 给 [Colormatching 配色挑战](https://colormixing.aoidevlab.workers.dev/match/) 生成可直接照做的配方。支持「全部」和春、夏、秋、冬五套色盘。按当前网站的出题、混色和评分规则，**读取本题的精确 RGB 后，每道题都能找到满分配方**。
 
 ## 在游戏里使用
 
-1. 用浏览器打开 [index.html](index.html)，把页面下方的「满分配方」拖到书签栏。也可以点「复制书签」，将复制的内容粘贴到新书签的**网址**栏。
+1. 打开[配方页面](https://notcorwin.github.io/Colormatching/)，把页面下方的「满分配方」拖到书签栏。也可以点「复制书签」，将复制的内容粘贴到新书签的**网址**栏。
 2. 打开[游戏页](https://colormixing.aoidevlab.workers.dev/match/)，点刚保存的书签。绿色的 **+2** 表示该罐还要点两次。点「100% 配方」可查看全部步骤。
 3. 从空盘开始，按标记加料。等颜料落下再搅匀。如果提示「倒掉一半」，点一次，等动画结束后按新标记补料。最后搅匀，点「完成」。
 
@@ -12,9 +14,9 @@
 
 助手在浏览器本地计算，只读取当前题目和页面状态并显示提示。它不改写存档、代点完成或上传成绩。游戏自身仍会按原有规则记录你提交的分数。
 
-## 离线查询
+## 在线和离线查询
 
-将本目录的 HTML、CSS 和 JS 文件放在一起，双击 [index.html](index.html) 即可使用，无需启动服务器。也可以运行 `node build.js` 生成独立的 `dist/Colormatching.html`，只带走这一个文件。
+直接打开[在线查询](https://notcorwin.github.io/Colormatching/)即可使用。若要离线使用，将本目录的 HTML、CSS 和 JS 文件放在一起，双击 [index.html](index.html)，无需启动服务器。也可以运行 `node build.js` 生成独立的 `dist/Colormatching.html`，只带走这一个文件。
 
 选择与游戏相同的色盘，点击「目标色号或本题数据」，输入 `5AA17D` 或 `#5AA17D`，按回车生成配方。也可以粘贴色号或完整题目数据。需要减半的配方可点选第一步或第二步查看各自用量。
 
