@@ -6,6 +6,10 @@
   const { resolveBowl, formatAmount, mixer, recommend, addDrop, addBlockReason } = window.Adjust;
   const form = $('entry');
   const target = $('target');
+  const undoButton = $('undo');
+  const undoStack = [];
+  let state;
+  let editing;
   const mode = () => form.elements.season.value;
   const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 8 });
   function quantity(n) {
@@ -72,6 +76,74 @@
     });
   }
 
+  // The browser has already changed the field when input/change fires.
+  // Keep the last preview, including precision that isn't in the text.
+  // Remainders, the original bowl and completed plans are replaced, never mutated.
+  function snapshot() {
+    return {
+      target: target.value, season: mode(), sample, original, halvings,
+      amounts: jars.map(jar => jar.input.value),
+      remainders: jars.map(jar => jar.remainder ?? null),
+      checked: [],
+    };
+  }
+
+  function remember() {
+    undoStack.push({ ...state, plan });
+    if (undoStack.length > 100) undoStack.shift();
+    undoButton.disabled = false;
+    editing = null;
+  }
+
+  function sameText(previous) {
+    return target.value === previous.target &&
+      jars.every(({ input }, i) => input.value === previous.amounts[i]);
+  }
+
+  function change(input) {
+    if (sameText(state) && mode() === state.season && halvings === state.halvings &&
+        jars.every((jar, i) => (jar.remainder ?? null) === state.remainders[i])) {
+      state.sample = sample;
+      return;
+    }
+    if (input && input === editing) {
+      // Native undo or editing back to the starting text also restores
+      // the exact drops and rounding intervals from before this edit.
+      if (sameText(undoStack.at(-1))) return undo();
+    } else remember();
+    if (input === target) sample = false;
+    else if (input) endHalving(input);
+    editing = input;
+    update();
+  }
+
+  function syncShortcut() {
+    $('shortcut').hidden = !plan?.shortcut || state.checked.some(Boolean);
+  }
+
+  function undo() {
+    const previous = undoStack.pop();
+    if (!previous) return;
+    editing = null;
+    undoButton.disabled = !undoStack.length;
+    // A checkbox change needs no new calculation or replacement of the focused row.
+    if (!previous.plan || previous.plan !== plan) {
+      target.value = previous.target;
+      form.elements.season.value = previous.season;
+      sample = previous.sample;
+      original = previous.original;
+      halvings = previous.halvings;
+      jars.forEach((jar, i) => {
+        jar.input.value = previous.amounts[i];
+        jar.remainder = previous.remainders[i];
+      });
+      update(false, previous.plan);
+    }
+    state.checked = previous.checked;
+    $('steps').querySelectorAll('input').forEach((box, i) => { box.checked = !!state.checked[i]; });
+    syncShortcut();
+  }
+
   function increment(i) {
     const { input } = jars[i];
     try {
@@ -79,7 +151,7 @@
       endHalving(input);
       input.value = next.text;
       jars[i].remainder = next.remainder;
-      update();
+      change();
     } catch (error) {
       $('amount-error').textContent = error.message;
       $('amount-error').hidden = false;
@@ -121,6 +193,15 @@
     return '当前色按' + estimates.join('、') + '估算。';
   }
 
+  function showJars(blocked, amounts, invalidSlot) {
+    jars.forEach(({ jar, add, input }, i) => {
+      add.disabled = !!blocked;
+      input.classList.toggle('compact', input.value.length >= 6);
+      const active = amounts ? amounts[i] > 0 : i !== invalidSlot && !!input.value.trim();
+      jar.classList.toggle('active', active);
+    });
+  }
+
   function previewBowl(submit = false) {
     const palette = palettes[mode()];
     $('amount-error').hidden = true;
@@ -137,11 +218,7 @@
       $('halve').disabled = !start.maxTotal;
       const blocked = addBlockReason(start);
       if (halvings) writeAmounts(start.entered, start.remainders);
-      jars.forEach(({ jar, add, input }, i) => {
-        add.disabled = !!blocked;
-        input.classList.toggle('compact', input.value.length >= 6);
-        jar.classList.toggle('active', (start.high ?? start.counts)[i] > 0);
-      });
+      showJars(blocked, start.high ?? start.counts);
       const rgb = mixer(palette)(start.counts);
       paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
       $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
@@ -153,7 +230,7 @@
     } catch (error) {
       // An overfilled bowl can be fixed by halving valid entries together.
       overfill = error.entered;
-      for (const { add } of jars) add.disabled = true;
+      showJars(true, overfill, error.slot);
       $('halve').disabled = !overfill;
       paint('before', null, '待核对');
       const field = jars[error.slot]?.input;
@@ -246,17 +323,19 @@
     document.title = '继续调色 · Colormatching';
   }
 
-  function update(submit = false) {
+  function update(submit = false, savedPlan) {
     resetResult();
     const validTarget = previewTarget(submit);
     showPalette();
     const values = previewBowl(submit && validTarget);
+    state = snapshot();
     if (!validTarget) return;
     $('placeholder').hidden = true;
     if (!values) {
       $('summary').textContent = '请先核对当前颜料份数。';
       return;
     }
+    if (savedPlan) return render(savedPlan);
     $('result').setAttribute('aria-busy', 'true');
     const args = [target.value, values, mode(), 'infer', halvings];
     timer = setTimeout(() => calculate(args), submit ? 0 : 120);
@@ -394,24 +473,38 @@
     }
   }
 
-  form.onsubmit = event => { event.preventDefault(); update(true); };
+  undoButton.onclick = undo;
+  document.addEventListener('keydown', event => {
+    if (undoButton.disabled || event.defaultPrevented || event.isComposing ||
+        !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
+        event.key.toLowerCase() !== 'z' || event.target.isContentEditable ||
+        event.target.matches?.('input[type="text"], textarea') || $('manual').open) return;
+    event.preventDefault();
+    undo();
+  });
+  form.addEventListener('focusout', () => { editing = null; });
+  form.onsubmit = event => { event.preventDefault(); editing = null; update(true); };
   form.onkeydown = event => {
     if (event.key === 'Enter' && event.target.type === 'text' && !event.isComposing) {
       event.preventDefault();
+      editing = null;
       if (!plan) update(true);
     }
   };
-  target.oninput = () => { sample = false; update(); };
+  target.oninput = () => change(target);
   bindHexInput(target, () => sample);
   $('clear').onclick = () => {
+    sample = false;
     target.value = '';
-    target.oninput();
+    change();
     target.focus();
   };
-  $('seasons').onchange = () => update();
-  $('amounts').oninput = event => { endHalving(event.target); update(); };
+  $('seasons').onchange = () => change();
+  $('amounts').oninput = event => change(event.target);
   $('steps').onchange = () => {
-    $('shortcut').hidden = !plan?.shortcut || !!$('steps').querySelector(':checked');
+    remember();
+    state.checked = Array.from($('steps').querySelectorAll('input'), box => box.checked);
+    syncShortcut();
   };
   $('halve').onclick = () => {
     if (overfill) {
@@ -420,12 +513,12 @@
       original ??= fields();
       halvings++;
     }
-    update();
+    change();
   };
   $('reset').onclick = () => {
     endHalving();
     for (const { input } of jars) input.value = '';
-    update();
+    change();
   };
   $('example').onclick = () => {
     endHalving();
@@ -433,10 +526,13 @@
     target.value = '#DEB1AC';
     form.elements.season.value = 'all';
     jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
-    update();
+    change();
   };
   function restore() {
     const saved = readHash();
+    undoStack.length = 0;
+    undoButton.disabled = true;
+    editing = null;
     sample = false;
     target.value = saved?.value ?? '';
     form.elements.season.value = saved?.season ?? 'all';

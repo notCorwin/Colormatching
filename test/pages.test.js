@@ -24,6 +24,7 @@ test('online and portable builds both open the adjustment tool directly', () => 
   for (const html of [online, portable]) {
     assert.match(html, /<h1>继续调色<\/h1>/);
     assert.match(html, /id="amounts"/);
+    assert.match(html, /<button[^>]*id="undo"[^>]*disabled>[\s\S]*?撤销上一步\s*<\/button>/);
     assert.match(html, /id="halve"/);
     assert.doesNotMatch(html, /满分配方|home-link|adjust-link|bookmark-link|id="generate"|href="adjust\.html"/);
     assert.doesNotMatch(html, /<script\b[^>]*\bsrc=|<link\b[^>]*stylesheet/);
