@@ -52,6 +52,16 @@ test('an in-place Pages rebuild retires both standalone tools and leaves unrelat
   }
 });
 
+test('both builds load the session after the solver and before binding the page controls', () => {
+  const sources = ['adjust.js', 'adjust-session.js', 'adjust-page.js']
+    .map(name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8').trim());
+  for (const html of [read(12, 'index.html'), read('portable', 'Colormatching.html')]) {
+    const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1].trim());
+    const [solver, session, page] = sources.map(source => scripts.indexOf(source));
+    assert.ok(solver >= 0 && session > solver && page > session);
+  }
+});
+
 test('both adjustment builds contain a self-contained calculator that runs without the DOM', () => {
   for (const html of [read(12, 'index.html'), read('portable', 'Colormatching.html')]) {
     assert.doesNotMatch(html, /<button[^>]*type="submit"/);
@@ -59,6 +69,7 @@ test('both adjustment builds contain a self-contained calculator that runs witho
     const scripts = [...html.matchAll(/<script data-solver>([\s\S]*?)<\/script>/g)].map(m => m[1]);
     const worker = vm.createContext({ location: { hostname: '' } });
     vm.runInContext('self = globalThis; self.window = self;\n' + scripts.join('\n'), worker);
+    assert.equal(worker.AdjustSession, undefined);
     const values = ['', '0.5', '0.5', '', '0.5', '', '', '', ''];
     const { remainder } = worker.Adjust.addDrop(values, worker.ColorMatching.palettes.all, 7);
     values[7] = structuredClone(remainder);

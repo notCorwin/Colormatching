@@ -2,15 +2,13 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const { seasons, swatch, readHash, copy } = window.PageUtils;
-  const { palettes, parseTarget } = window.ColorMatching;
-  const { resolveBowl, formatAmount, mixer, recommend, addDrop, addBlockReason } = window.Adjust;
+  const { palettes, toHex } = window.ColorMatching;
+  const { mixer, recommend } = window.Adjust;
+  const { transition, canAdd, canHalve } = window.AdjustSession;
   const form = $('entry');
   const target = $('target');
   const undoButton = $('undo');
-  const undoStack = [];
   let state;
-  let editing;
-  const mode = () => form.elements.season.value;
   const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 8 });
   function quantity(n) {
     const rounded = Math.round(n * 1000) / 1000;
@@ -24,14 +22,6 @@
   }
   const sum = values => values.reduce((a, b) => a + b, 0);
   const percent = color => (color.min === color.max ? color.min : color.min + '–' + color.max) + '%';
-  let sample = false;
-  let activePalette;
-  let plan;
-  let timer;
-  let worker;
-  let original;
-  let halvings = 0;
-  let overfill;
 
   seasons();
   const jars = palettes.all.names.map((_, i) => {
@@ -43,7 +33,7 @@
     jar.className = 'paint';
     add.type = 'button';
     add.className = 'add-paint';
-    add.onclick = () => increment(i);
+    add.onclick = () => dispatch({ type: 'add', index: i });
     disc.className = 'disc';
     disc.setAttribute('aria-hidden', 'true');
     add.append(disc, name);
@@ -59,109 +49,8 @@
     $('amounts').append(jar);
     return { jar, add, disc, name, input };
   });
-  const fields = () => jars.map(jar => jar.remainder ?? jar.input.value);
-  function endHalving(edited) {
-    for (const jar of jars) {
-      if (!edited || jar.input === edited) jar.remainder = null;
-    }
-    original = null;
-    halvings = 0;
-  }
 
-  function writeAmounts(amounts, remainders) {
-    jars.forEach((jar, i) => {
-      if (!jar.input.value.trim()) return;
-      jar.input.value = formatAmount(amounts[i]);
-      jar.remainder = remainders?.[i];
-    });
-  }
-
-  // The browser has already changed the field when input/change fires.
-  // Keep the last preview, including precision that isn't in the text.
-  // Remainders, the original bowl and completed plans are replaced, never mutated.
-  function snapshot() {
-    return {
-      target: target.value, season: mode(), sample, original, halvings,
-      amounts: jars.map(jar => jar.input.value),
-      remainders: jars.map(jar => jar.remainder ?? null),
-      checked: [],
-    };
-  }
-
-  function remember() {
-    undoStack.push({ ...state, plan });
-    if (undoStack.length > 100) undoStack.shift();
-    undoButton.disabled = false;
-    editing = null;
-  }
-
-  function sameText(previous) {
-    return target.value === previous.target &&
-      jars.every(({ input }, i) => input.value === previous.amounts[i]);
-  }
-
-  function change(input) {
-    if (sameText(state) && mode() === state.season && halvings === state.halvings &&
-        jars.every((jar, i) => (jar.remainder ?? null) === state.remainders[i])) {
-      state.sample = sample;
-      return;
-    }
-    if (input && input === editing) {
-      // Native undo or editing back to the starting text also restores
-      // the exact drops and rounding intervals from before this edit.
-      if (sameText(undoStack.at(-1))) return undo();
-    } else remember();
-    if (input === target) sample = false;
-    else if (input) endHalving(input);
-    editing = input;
-    update();
-  }
-
-  function syncShortcut() {
-    $('shortcut').hidden = !plan?.shortcut || state.checked.some(Boolean);
-  }
-
-  function undo() {
-    const previous = undoStack.pop();
-    if (!previous) return;
-    editing = null;
-    undoButton.disabled = !undoStack.length;
-    // A checkbox change needs no new calculation or replacement of the focused row.
-    if (!previous.plan || previous.plan !== plan) {
-      target.value = previous.target;
-      form.elements.season.value = previous.season;
-      sample = previous.sample;
-      original = previous.original;
-      halvings = previous.halvings;
-      jars.forEach((jar, i) => {
-        jar.input.value = previous.amounts[i];
-        jar.remainder = previous.remainders[i];
-      });
-      update(false, previous.plan);
-    }
-    state.checked = previous.checked;
-    $('steps').querySelectorAll('input').forEach((box, i) => { box.checked = !!state.checked[i]; });
-    syncShortcut();
-  }
-
-  function increment(i) {
-    const { input } = jars[i];
-    try {
-      const next = addDrop(fields(), palettes[mode()], i);
-      endHalving(input);
-      input.value = next.text;
-      jars[i].remainder = next.remainder;
-      change();
-    } catch (error) {
-      $('amount-error').textContent = error.message;
-      $('amount-error').hidden = false;
-    }
-  }
-
-  function showPalette() {
-    const palette = palettes[mode()];
-    if (activePalette === palette) return;
-    activePalette = palette;
+  function showPalette(palette) {
     jars.forEach(({ jar, add, disc, name, input }, i) => {
       jar.style.setProperty('--paint', palette.colors[i]);
       swatch(disc, palette.colors[i]);
@@ -178,7 +67,7 @@
     tile.querySelector('strong').textContent = hex || fallback;
   }
 
-  function previewNote(start, palette) {
+  function previewNote(start, palette, halvings) {
     if (!start.low || halvings) return '';
     const groups = new Map();
     start.counts.forEach((value, i) => {
@@ -193,91 +82,65 @@
     return '当前色按' + estimates.join('、') + '估算。';
   }
 
-  function showJars(blocked, amounts, invalidSlot) {
+  function showBowl(bowl, palette, submit) {
+    const { fields, start, blocked } = bowl;
+    const invalid = bowl.kind === 'invalid' || bowl.kind === 'overfilled';
+    const amounts = invalid ? bowl.entered : start.high ?? start.counts;
+    const allowDrop = canAdd(bowl);
+    $('halve').disabled = !canHalve(bowl);
     jars.forEach(({ jar, add, input }, i) => {
-      add.disabled = !!blocked;
-      input.classList.toggle('compact', input.value.length >= 6);
-      const active = amounts ? amounts[i] > 0 : i !== invalidSlot && !!input.value.trim();
+      const { text } = fields[i];
+      // Reassigning the focused field would reset the native edit history.
+      if (input.value !== text) input.value = text;
+      input.removeAttribute('aria-invalid');
+      input.classList.toggle('compact', text.length >= 6);
+      const active = amounts ? amounts[i] > 0 : i !== bowl.slot && !!text.trim();
       jar.classList.toggle('active', active);
+      add.disabled = !allowDrop;
     });
-  }
-
-  function previewBowl(submit = false) {
-    const palette = palettes[mode()];
     $('amount-error').hidden = true;
     $('amount-error').textContent = '';
     $('amount-info').hidden = true;
     $('amount-info').textContent = '';
-    $('capacity').classList.remove('invalid');
-    overfill = null;
-    for (const { input } of jars) input.removeAttribute('aria-invalid');
-    try {
-      // Keep the original strings: 0.13 can be rounded, 0.130 is explicit.
-      const values = original ?? fields();
-      const start = resolveBowl(values, palette, 'infer', halvings);
-      $('halve').disabled = !start.maxTotal;
-      const blocked = addBlockReason(start);
-      if (halvings) writeAmounts(start.entered, start.remainders);
-      showJars(blocked, start.high ?? start.counts);
-      const rgb = mixer(palette)(start.counts);
-      paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
-      $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
-        '约 ' + decimal.format(Math.round(sum(start.counts) * 1000) / 1000);
-      const info = blocked || previewNote(start, palette);
-      $('amount-info').textContent = info;
-      $('amount-info').hidden = !info;
-      if (!start.incompatible) return values;
-    } catch (error) {
-      // An overfilled bowl can be fixed by halving valid entries together.
-      overfill = error.entered;
-      showJars(true, overfill, error.slot);
-      $('halve').disabled = !overfill;
+    $('capacity').classList.toggle('invalid', invalid);
+    if (invalid) {
       paint('before', null, '待核对');
-      const field = jars[error.slot]?.input;
-      $('total').textContent = error.total ? decimal.format(error.total) : '—';
-      $('capacity').classList.add('invalid');
+      const field = jars[bowl.slot]?.input;
+      $('total').textContent = bowl.total ? decimal.format(bowl.total) : '—';
       if (!submit && field && /^[.,。，．]$/.test(field.value)) return;
-      $('amount-error').textContent = error.message;
+      $('amount-error').textContent = bowl.message;
       $('amount-error').hidden = false;
       field?.setAttribute('aria-invalid', 'true');
       if (submit) (field || jars.find(j => j.input.value)?.input || jars[0].input).focus();
+      return;
     }
+    const rgb = mixer(palette)(start.counts);
+    paint('before', rgb && toHex(rgb), '空盘');
+    $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
+      '约 ' + decimal.format(Math.round(sum(start.counts) * 1000) / 1000);
+    const info = blocked || previewNote(start, palette, bowl.halvings);
+    $('amount-info').textContent = info;
+    $('amount-info').hidden = !info;
   }
 
-  function previewTarget(submit = false) {
-    target.removeAttribute('aria-invalid');
-    $('error').hidden = true;
-    $('error').textContent = '';
-    $('clear').hidden = !target.value;
-    $('palette').disabled = false;
-    $('from-data').hidden = true;
-    try {
-      const parsed = parseTarget(target.value, mode());
-      if (parsed.fixedSeason) {
-        form.elements.season.value = parsed.season;
-        $('palette').disabled = true;
-        $('from-data').hidden = false;
-      }
-      paint('goal', parsed.hex);
-      return true;
-    } catch (error) {
-      paint('goal', null, '待输入');
-      const text = target.value.trim();
-      const partial = text.match(/^#?([0-9a-f]{0,5})$/i);
-      // Expanding an error on blur would move a swatch between pointerdown
-      // and click. Keep partial input feedback in the result card instead.
-      $('prompt').textContent = text && partial
-        ? '色号还差 ' + (6 - partial[1].length) + ' 位' : '这盘颜料还差几滴？';
-      if (submit || !partial) {
-        $('error').textContent = error.message;
-        $('error').hidden = false;
-        target.setAttribute('aria-invalid', 'true');
-      }
-      if (submit) {
-        target.focus();
-        target.select();
-      }
-      return false;
+  function showTarget(goal, submit) {
+    if (target.value !== goal.text) target.value = goal.text;
+    form.elements.season.value = goal.season;
+    $('clear').hidden = !goal.text;
+    $('palette').disabled = !!goal.fixed;
+    $('from-data').hidden = !goal.fixed;
+    paint('goal', goal.hex, '待输入');
+    const invalid = goal.kind === 'invalid' || (submit && goal.kind === 'partial');
+    $('error').hidden = !invalid;
+    $('error').textContent = invalid ? goal.message : '';
+    if (invalid) target.setAttribute('aria-invalid', 'true');
+    else target.removeAttribute('aria-invalid');
+    // Expanding an error on blur would move a swatch between pointerdown
+    // and click. Keep partial input feedback in the result card instead.
+    $('prompt').textContent = goal.missing ? '色号还差 ' + goal.missing + ' 位' : '这盘颜料还差几滴？';
+    if (invalid && submit) {
+      target.focus();
+      target.select();
     }
   }
 
@@ -303,42 +166,96 @@
     }
   }
 
-  function stopWorker() {
-    if (!worker) return;
-    worker.onmessage = worker.onerror = null;
+  // The running request owns the worker callbacks. Keep a successful
+  // worker warm, replace a cancelled one and fall back locally on failure.
+  let backend = { kind: 'untried' };
+  function releaseWorker(next) {
+    if (backend.kind !== 'worker') return;
+    const { worker } = backend;
+    worker.onmessage = worker.onerror = worker.onmessageerror = null;
+    if (next === 'worker') return;
     worker.terminate();
-    worker = undefined;
+    backend = { kind: next };
   }
 
-  function resetResult() {
-    clearTimeout(timer);
-    if (worker?.onmessage) stopWorker();
-    $('result').setAttribute('aria-busy', 'false');
-    plan = null;
+  function calculate(request) {
+    const { target, bowl } = state;
+    const args = [target.text, bowl.values, target.season, 'infer', bowl.halvings];
+    const success = plan => dispatch({ type: 'success', request, plan });
+    function local() {
+      let plan;
+      try {
+        plan = recommend(...args);
+      } catch (error) {
+        dispatch({ type: 'failure', request, message: error.message });
+        return;
+      }
+      success(plan);
+    }
+    if (backend.kind === 'untried') {
+      const worker = createWorker();
+      backend = worker ? { kind: 'worker', worker } : { kind: 'local' };
+    }
+    if (backend.kind === 'local') return local();
+    const { worker } = backend;
+    function fallback(event) {
+      event?.preventDefault();
+      if (state.result !== request) return;
+      releaseWorker('local');
+      local();
+    }
+    worker.onmessage = ({ data }) => success(data);
+    worker.onerror = worker.onmessageerror = fallback;
+    try { worker.postMessage(args); }
+    catch { fallback(); }
+  }
+
+  let timer;
+  function syncCalculation(event, result, previous) {
+    if (previous?.phase === 'waiting') clearTimeout(timer);
+    // Undo can also restore a ready plan while a different job is in flight.
+    if (previous?.phase === 'running') releaseWorker(event.type === 'success' ? 'worker' : 'untried');
+    if (result.phase === 'waiting') {
+      timer = setTimeout(() => dispatch({ type: 'start', request: result }), result.delay);
+    } else if (result.phase === 'running') calculate(result);
+  }
+
+  function showResult(result, previous) {
+    const { phase } = result;
+    $('result').setAttribute('aria-busy', String(phase === 'waiting' || phase === 'running'));
+    $('placeholder').hidden = phase !== 'incomplete';
+    if (phase === 'ready') {
+      // Checking or undoing a step must keep the focused row in place.
+      if (result.plan !== previous?.plan) render(result.plan);
+      $('steps').querySelectorAll('input').forEach((box, i) => { box.checked = !!result.checked[i]; });
+      $('shortcut').hidden = !result.plan.shortcut || result.checked.some(Boolean);
+      return;
+    }
     for (const id of ['after', 'estimate', 'steps', 'copy-plan', 'note', 'shortcut']) $(id).hidden = true;
     $('steps').replaceChildren();
     $('copy-plan').onclick = null;
-    $('summary').textContent = '';
-    $('placeholder').hidden = false;
+    $('summary').textContent = result.message ?? '';
+    if (phase === 'blocked') $('summary').textContent = '请先核对当前颜料份数。';
+    if (phase === 'running') $('summary').textContent = '正在计算…';
     document.title = '继续调色 · Colormatching';
   }
 
-  function update(submit = false, savedPlan) {
-    resetResult();
-    const validTarget = previewTarget(submit);
-    showPalette();
-    const values = previewBowl(submit && validTarget);
-    state = snapshot();
-    if (!validTarget) return;
-    $('placeholder').hidden = true;
-    if (!values) {
-      $('summary').textContent = '请先核对当前颜料份数。';
-      return;
+  function dispatch(event) {
+    const previous = state;
+    state = transition(state, event);
+    if (state === previous) return;
+    const { target, bowl, result } = state;
+    undoButton.disabled = !state.history.length;
+    if (target !== previous?.target || bowl !== previous?.bowl || result.submit) {
+      const palette = palettes[target.season];
+      showTarget(target, result.submit);
+      if (target.season !== previous?.target.season) showPalette(palette);
+      showBowl(bowl, palette, result.submit && target.kind === 'valid');
     }
-    if (savedPlan) return render(savedPlan);
-    $('result').setAttribute('aria-busy', 'true');
-    const args = [target.value, values, mode(), 'infer', halvings];
-    timer = setTimeout(() => calculate(args), submit ? 0 : 120);
+    if (result !== previous?.result) {
+      showResult(result, previous?.result);
+      syncCalculation(event, result, previous?.result);
+    }
   }
 
   function amounts(plan, counts) {
@@ -368,7 +285,7 @@
     return { lines, volume: volumeText(minTotal, maxTotal) };
   }
 
-  function stepRow(step, i) {
+  function stepRow(step, i, palette) {
     const item = document.createElement('li');
     const label = document.createElement('label');
     const checkbox = document.createElement('input');
@@ -384,8 +301,8 @@
         if (!count) return;
         const chip = document.createElement('span');
         chip.className = 'ingredient';
-        chip.style.setProperty('--paint', plan.palette.colors[j]);
-        chip.textContent = plan.palette.names[j] + ' ×' + count;
+        chip.style.setProperty('--paint', palette.colors[j]);
+        chip.textContent = palette.names[j] + ' ×' + count;
         line.append(chip);
       });
     } else line.textContent = step.text;
@@ -400,7 +317,6 @@
   }
 
   function render(p) {
-    plan = p;
     document.title = p.hex + ' · 继续调色';
     $('after').hidden = !p.steps.length;
     paint('after', p.projected.hex);
@@ -431,11 +347,9 @@
     if (p.projected.min === 100 && p.projected.hex !== p.hex) notes.push('游戏按色差评分，色号略有不同也能达到 100%。');
     $('note').textContent = notes.join('');
     $('note').hidden = !notes.length;
-    $('steps').replaceChildren(...lines.map(stepRow));
-    $('shortcut').hidden = !p.shortcut;
+    $('steps').replaceChildren(...lines.map((step, i) => stepRow(step, i, p.palette)));
     $('shortcut').textContent = p.shortcut ? '若此前倒半不超过 ' + p.shortcut.maxHalves +
       ' 次，只需加' + amounts(p, p.shortcut.drops) + '，搅匀后点「完成」。' : '';
-    $('placeholder').hidden = true;
     $('copy-plan').hidden = $('steps').hidden = !lines.length;
     $('copy-plan').onclick = () => copy([
       p.hex + ' · ' + p.palette.label + ' · 预计匹配度 ' + percent(p.projected),
@@ -446,98 +360,43 @@
     ].join('\n'), '调整步骤已复制');
   }
 
-  function calculate(args) {
-    $('summary').textContent = '正在计算…';
-    if (worker === undefined) worker = createWorker();
-    if (worker) {
-      worker.onmessage = ({ data }) => {
-        worker.onmessage = worker.onerror = null;
-        render(data);
-        $('result').setAttribute('aria-busy', 'false');
-      };
-      worker.onerror = event => {
-        event.preventDefault();
-        stopWorker();
-        worker = null;
-        calculate(args);
-      };
-      worker.postMessage(args);
-      return;
-    }
-    try {
-      render(recommend(...args));
-    } catch (error) {
-      $('summary').textContent = error.message;
-    } finally {
-      $('result').setAttribute('aria-busy', 'false');
-    }
-  }
-
+  const undo = () => dispatch({ type: 'undo' });
   undoButton.onclick = undo;
   document.addEventListener('keydown', event => {
-    if (undoButton.disabled || event.defaultPrevented || event.isComposing ||
+    if (!state.history.length || event.defaultPrevented || event.isComposing ||
         !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey ||
         event.key.toLowerCase() !== 'z' || event.target.isContentEditable ||
         event.target.matches?.('input[type="text"], textarea') || $('manual').open) return;
     event.preventDefault();
     undo();
   });
-  form.addEventListener('focusout', () => { editing = null; });
-  form.onsubmit = event => { event.preventDefault(); editing = null; update(true); };
+  form.addEventListener('focusout', () => dispatch({ type: 'endEdit' }));
+  form.onsubmit = event => {
+    event.preventDefault();
+    dispatch({ type: 'submit' });
+  };
   form.onkeydown = event => {
     if (event.key === 'Enter' && event.target.type === 'text' && !event.isComposing) {
       event.preventDefault();
-      editing = null;
-      if (!plan) update(true);
+      dispatch({ type: 'submit' });
     }
   };
-  target.oninput = () => change(target);
-  bindHexInput(target, () => sample);
+  target.oninput = () => dispatch({ type: 'edit', field: 'target', value: target.value });
+  bindHexInput(target, () => state.target.sample);
   $('clear').onclick = () => {
-    sample = false;
-    target.value = '';
-    change();
+    dispatch({ type: 'clear' });
     target.focus();
   };
-  $('seasons').onchange = () => change();
-  $('amounts').oninput = event => change(event.target);
-  $('steps').onchange = () => {
-    remember();
-    state.checked = Array.from($('steps').querySelectorAll('input'), box => box.checked);
-    syncShortcut();
+  $('seasons').onchange = () => dispatch({ type: 'season', season: form.elements.season.value });
+  $('amounts').oninput = event => {
+    const field = jars.findIndex(jar => jar.input === event.target);
+    if (field >= 0) dispatch({ type: 'edit', field, value: event.target.value });
   };
-  $('halve').onclick = () => {
-    if (overfill) {
-      writeAmounts(overfill.map(n => n / 2));
-    } else {
-      original ??= fields();
-      halvings++;
-    }
-    change();
-  };
-  $('reset').onclick = () => {
-    endHalving();
-    for (const { input } of jars) input.value = '';
-    change();
-  };
-  $('example').onclick = () => {
-    endHalving();
-    sample = true;
-    target.value = '#DEB1AC';
-    form.elements.season.value = 'all';
-    jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
-    change();
-  };
-  function restore() {
-    const saved = readHash();
-    undoStack.length = 0;
-    undoButton.disabled = true;
-    editing = null;
-    sample = false;
-    target.value = saved?.value ?? '';
-    form.elements.season.value = saved?.season ?? 'all';
-    update();
-  }
+  $('steps').onchange = () => dispatch({
+    type: 'check', checked: Array.from($('steps').querySelectorAll('input'), box => box.checked),
+  });
+  for (const type of ['halve', 'reset', 'example']) $(type).onclick = () => dispatch({ type });
+  const restore = () => dispatch({ type: 'open', saved: readHash() });
   window.addEventListener('hashchange', restore);
   restore();
 })();

@@ -20,15 +20,15 @@ function field() {
   let sample = true;
   input.addEventListener('input', () => { sample = false; });
   bindHexInput(input, () => sample);
-  function send(type, data = {}) {
+  function send(type, data = {}, target = input) {
     const event = Object.assign(new Event(type, { cancelable: true }), data);
     if (type === 'focus') doc.activeElement = input;
     if (type === 'blur') doc.activeElement = null;
     if (type === 'pointerdown') {
       // The form sees the original target of a bubbling pointer event.
-      Object.defineProperty(event, 'target', { value: input });
+      Object.defineProperty(event, 'target', { value: target });
       input.form.dispatchEvent(event);
-    } else if (type === 'pointerup') view.dispatchEvent(event);
+    } else if (type === 'pointerup' || type === 'pointercancel') view.dispatchEvent(event);
     else input.dispatchEvent(event);
     return event;
   }
@@ -120,4 +120,63 @@ test('touch, pen, standalone fill and Escape retain native input until refocus',
   send('blur');
   await click();
   assert.equal(input.readOnly, true);
+});
+
+test('an unfinished keyboard edit cannot relock native input after Escape, blur or a device switch', async () => {
+  const { input, send } = field();
+  for (const end of ['escape', 'blur', 'touch']) {
+    send('focus', { relatedTarget: input.form });
+    assert.equal(input.readOnly, true);
+    send('keydown', { key: 'Delete' });
+    assert.equal(input.readOnly, false);
+    if (end === 'escape') send('keydown', { key: 'Escape' });
+    if (end === 'blur') {
+      send('blur');
+      send('focus', { relatedTarget: input.form, sourceCapabilities: null });
+    }
+    if (end === 'touch') {
+      send('pointerdown', { pointerId: 1, pointerType: 'touch' });
+      send('pointerup', { pointerId: 1 });
+    }
+    await nextTask();
+    assert.equal(input.readOnly, false);
+    assert.equal(send('keydown', { key: 'Process', code: 'KeyA' }).defaultPrevented, false);
+    send('blur');
+  }
+});
+
+test('a cancelled or replaced selection only restores the guard for the current mouse gesture', async () => {
+  const { input, send } = field();
+  send('pointerdown', { pointerType: 'mouse', pointerId: 1 });
+  send('focus');
+  send('pointerup', { pointerId: 1 });
+  send('pointerdown', { pointerType: 'mouse', pointerId: 2 });
+  input.selectionStart = input.selectionEnd = 3;
+  send('pointercancel', { pointerId: 1 });
+  await nextTask();
+  assert.equal(input.readOnly, false);
+  assert.equal(input.selectionStart, 3);
+  send('pointercancel', { pointerId: 2 });
+  await nextTask();
+  assert.equal(input.readOnly, true);
+  send('pointerdown', { pointerType: 'mouse', pointerId: 3 });
+  send('pointerup', { pointerId: 3 });
+  send('blur');
+  send('focus', { relatedTarget: input.form, sourceCapabilities: null });
+  await nextTask();
+  assert.equal(input.readOnly, false);
+});
+
+test('label and clear-button clicks carry the pointer mode through a focus change', async () => {
+  const { input, send } = field();
+  send('focus');
+  for (const pointerType of ['mouse', 'touch']) {
+    send('pointerdown', { pointerType, pointerId: 1 }, input.form);
+    send('blur');
+    send('pointerup', { pointerId: 1 });
+    send('focus', { relatedTarget: input.form, sourceCapabilities: null });
+    assert.equal(input.readOnly, false);
+    await nextTask();
+    assert.equal(input.readOnly, pointerType === 'mouse');
+  }
 });

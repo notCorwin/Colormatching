@@ -79,6 +79,10 @@ copy(localStorage.getItem('cm_match_cur'))
 
 在项目目录运行 `node --test`。[覆盖测试](test/coverage.test.js) 独立枚举减半前后的分配，核对每套色盘搜索的 1,317,456 组用量，并逐通道重算五套色盘。[回归测试](test/solver.test.js) 覆盖原站题目、同色号歧义和空盘调色步骤。
 
+[调色会话](adjust-session.js) 的 `transition` 统一处理输入、份数精度、连续减半和撤销。[页面脚本](adjust-page.js) 根据会话状态渲染界面，管理计时器和 Worker。目标色未通过校验时结果为 `incomplete`，份数需要核对时为 `blocked`。校验通过后，计算从 `waiting` 进入 `running`，再进入 `ready` 或 `failed`。撤销时直接恢复已完成的方案和勾选进度，未完成的计算会重新排队。只有当前请求能更新结果。
+
+[色号输入框](hex-input.js) 单独管理焦点和输入模式。只有在等待下一次硬件按键时才启用只读保护。修改这些交互时，可运行 `node --test test/adjust-session.test.js test/adjust-page.test.js test/hex-input.test.js` 检查状态切换。
+
 [继续调色](adjust.js) 先搜索剩余容量内只补色的组合。如果还有提分空间，会自动尝试倒半和补色，同分时优先保留整盘。需要倒半时，先合并可前移的加料批次，再按编号步骤、倒半次数和加料滴数的综合代价分级搜索更短方案。搜索量有上限，未找到符合条件的短方案时保留原方案，不保证全局最短。
 
 对不确定的份数，按最大可能总量检查加料容量，按最小可能总量逐次检查倒半条件，并用[色差范围计算](mix-bounds.js)估计得分。缩短步骤时会分别核对同一色号的各个目标，避免两个方案都显示 99–100%，却让原本能拿满分的题目少得 1 分。[调整测试](test/adjust.test.js) 从原有份数逐步回放，独立重算最终颜色和分数。
