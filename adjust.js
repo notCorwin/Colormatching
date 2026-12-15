@@ -391,7 +391,7 @@
     }
   }
 
-  function recommend(input, values, season = 'all', allowHalf = true, amountMode = 'auto', halvings = 0) {
+  function recommend(input, values, season = 'all', amountMode = 'auto', halvings = 0) {
     const { palette, season: mode, target, hex } = recipes.parseTarget(input, season);
     const start = resolveBowl(values, palette, amountMode, halvings);
     const { counts, maxTotal: total } = start;
@@ -514,7 +514,7 @@
     }
     addOnly(0);
     const direct = best;
-    if (allowHalf && best.points < ceiling) {
+    if (best.points < ceiling) {
       const worthTrying = k => best.points < ceiling || 3 * k < best.cost;
       function evaluate(units, k) {
         const factor = 2 ** k;
@@ -593,7 +593,7 @@
     return { palette, season: mode, hex, precise, custom: !matches.length,
       targetCount: targets.length, start, current, projected: describe(best.counts, best.halves),
       direct: describe(direct.counts), steps, longerHistory, shortcut,
-      taps: best.moves.length - best.halves, halves: best.halves, allowHalf };
+      taps: best.moves.length - best.halves, halves: best.halves };
   }
 
   const api = { recommend, readAmounts, resolveBowl, formatAmount, mixer, addDrop, addBlockReason };

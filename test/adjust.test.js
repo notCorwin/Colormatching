@@ -85,22 +85,22 @@ test('fractional paint is reused without rounding or adding unnecessary drops', 
   }
 });
 
-test('a full bowl can be halved and topped up, or kept as-is when pouring is disabled', () => {
+test('a full bowl is halved and topped up automatically', () => {
   const start = [0, 2, 0, 0, 0, 0, 4, 4, 0];
   const p = recommend('5AA17D', start);
   assert.deepEqual(p.steps, [{ type: 'halve' }, { type: 'add', counts: empty().with(8, 1) }]);
   replay(p, start, [[0.35468519579286295, 0.6316910422410663, 0.4918514667615649]]);
-  const limited = recommend('#5AA17D', start, 'all', false);
-  assert.deepEqual(limited.steps, []);
-  assert.deepEqual(limited.projected, limited.current);
-  assert.deepEqual(p.direct, limited.projected);
+  assert.deepEqual(p.direct, p.current);
+  assert.equal(p.projected.min, 100);
 });
 
-test('add-only mode finds a useful partial improvement under the capacity limit', () => {
+test('the planner chooses a better legal pour over a partial add-only improvement', () => {
   const start = [0, 1, 1, 0, 1, 0, 0, 0, 0];
-  const p = recommend('DEB1AC', start, 'all', false);
-  assert.deepEqual(p.steps, [{ type: 'add', counts: empty().with(7, 7) }]);
-  assert.equal(p.projected.min, 98);
+  const p = recommend('DEB1AC', start);
+  assert.deepEqual(p.direct.counts, start.with(7, 7));
+  assert.equal(p.direct.min, 98);
+  assert.deepEqual(p.steps, [{ type: 'halve' }, { type: 'add', counts: empty().with(7, 4) }]);
+  assert.equal(p.projected.min, 100);
   replay(p, start, [pink]);
 });
 
@@ -214,7 +214,7 @@ test('adding one preserves exact fractions, badge rounding and uncertainty acros
   const trace = resolveBowl(tap(empty().with(0, '×0').with(1, '1/2'), 0), palettes.all, 'infer');
   assert.equal(trace.low[0], 1);
   assert.equal(trace.high[0], 1.005);
-  const plan = recommend('DEB1AC', plus, 'all', true, 'infer');
+  const plan = recommend('DEB1AC', plus, 'all', 'infer');
   for (const amount of [1 / 8, 17 / 128]) {
     const real = trio(amount / 2).with(1, 1 + amount / 2);
     const [points] = simulate(plan, real, [pink]).scores;
@@ -247,7 +247,7 @@ test('nine nonzero decimal badges and even the exact total cannot distinguish fi
   assert.equal(total(five), total(seven));
   assert.deepEqual(five.slice(0, 2), [16 / 128, 12 / 128]);
   assert.deepEqual(seven.slice(0, 2), [17 / 128, 11 / 128]);
-  const p = recommend('DEB1AC', shown, 'all', true, 'infer');
+  const p = recommend('DEB1AC', shown, 'all', 'infer');
   assert.equal(p.start.minimumHalves, 5);
   assert.equal(p.projected.min, 100);
   for (const real of [five, seven]) {
@@ -305,7 +305,7 @@ test('the inferred lower bound and ranges retain legal histories well beyond sev
 
 test('automatic scoring keeps simple recipes when safe and covers deeper histories otherwise', () => {
   for (const n of [.5, .25]) {
-    const p = recommend('DEB1AC', trio(String(n)), 'all', true, 'infer');
+    const p = recommend('DEB1AC', trio(String(n)), 'all', 'infer');
     assert.deepEqual(p.steps, [{ type: 'add', counts: empty().with(7, 8 * n) }]);
     assert.equal(p.projected.min, 100);
     assert.equal(p.shortcut, undefined);
@@ -315,7 +315,7 @@ test('automatic scoring keeps simple recipes when safe and covers deeper histori
       assert.deepEqual(simulate(p, real, [pink]).scores, [100]);
     }
   }
-  const p = recommend('DEB1AC', trio('.13'), 'all', true, 'infer');
+  const p = recommend('DEB1AC', trio('.13'), 'all', 'infer');
   assert.equal(p.start.minimumHalves, 3);
   assert.deepEqual(p.current.counts, trio(.125));
   assert.equal(p.projected.min, 100);
@@ -334,7 +334,7 @@ test('automatic scoring keeps simple recipes when safe and covers deeper histori
 });
 
 test('a conditional shortcut needs a verified history and stays separate from the main recipe', () => {
-  const p = recommend('DEB1AC', trio('.24'), 'all', true, 'infer');
+  const p = recommend('DEB1AC', trio('.24'), 'all', 'infer');
   assert.equal(p.start.minimumHalves, 7);
   assert.deepEqual(p.shortcut, { maxHalves: 7, drops: empty().with(7, 2) });
   const direct = { ...p, steps: [{ type: 'add', counts: p.shortcut.drops }], taps: 2, halves: 0 };
@@ -342,9 +342,9 @@ test('a conditional shortcut needs a verified history and stays separate from th
   assert.ok(simulate(direct, trio(61 / 256), [pink]).scores[0] < 100);
   assert.deepEqual(simulate(p, trio(61 / 256), [pink]).scores, [100]);
   for (const amount of ['1/8', '0.130']) {
-    assert.equal(recommend('DEB1AC', trio(amount), 'all', true, 'infer').shortcut, undefined);
+    assert.equal(recommend('DEB1AC', trio(amount), 'all', 'infer').shortcut, undefined);
   }
-  assert.equal(recommend('DEB1AC', trio('.13'), 'all', true, 'infer', 1).shortcut, undefined);
+  assert.equal(recommend('DEB1AC', trio('.13'), 'all', 'infer', 1).shortcut, undefined);
 });
 
 test('manual halving uses recovered amounts, supports repeated cuts and respects exact input', () => {
@@ -360,8 +360,8 @@ test('manual halving uses recovered amounts, supports repeated cuts and respects
   assert.throws(() => resolveBowl(trio('1/0'), palettes.all, 'auto', 1), e => e.slot === 1);
 });
 
-test('manual halving changes the starting bowl, independently of future pour permission', () => {
-  const p = recommend('DEB1AC', trio('0.5'), 'all', false, 'auto', 1);
+test('manual halving changes the starting bowl without forcing another pour', () => {
+  const p = recommend('DEB1AC', trio('0.5'), 'all', 'auto', 1);
   assert.deepEqual(p.start.counts, trio(.25));
   assert.equal(p.current.hex, '#A84844');
   assert.deepEqual(p.steps, [{ type: 'add', counts: empty().with(7, 2) }]);
@@ -383,7 +383,7 @@ test('halved values fit common inputs and remain exact when edited again', () =>
 test('manual halving preserves possible bowls and scales the uncertainty of visible zeros', () => {
   const shown = trio('.13');
   const rows = resolveBowl(shown, palettes.all, 'seven').rows;
-  const p = recommend('DEB1AC', shown, 'all', true, 'seven', 1);
+  const p = recommend('DEB1AC', shown, 'all', 'seven', 1);
   assert.deepEqual(p.start.rows, rows.map(row => row.map(n => n / 2)));
   for (const row of p.start.rows) assert.deepEqual(simulate(p, row, [pink]).scores, [100]);
   const visibleZero = shown.with(0, '×0').with(3, '').with(7, '1/2');
@@ -458,12 +458,12 @@ test('the E97783 route is safe for the real yellow and gold amounts', () => {
 
 test('seven pours score all eight feasible bowls, including the add-only alternative', () => {
   const shown = trio('.13');
-  const p = recommend('DEB1AC', shown, 'all', true, 'seven');
-  const direct = recommend('DEB1AC', shown, 'all', false, 'seven');
+  const p = recommend('DEB1AC', shown, 'all', 'seven');
   assert.equal(p.start.rows.length, 8);
   assert.equal(p.projected.min, 100);
   assert.ok(p.taps <= 8 && p.halves <= 1);
-  assert.equal(direct.halves, 0);
+  assert.deepEqual(p.direct.counts, p.start.counts.with(7, 1));
+  const direct = { palette: p.palette, steps: [{ type: 'add', counts: empty().with(7, 1) }], taps: 1, halves: 0 };
   const scores = [];
   for (let mask = 0; mask < 8; mask++) {
     const real = trio(.125);
@@ -471,23 +471,27 @@ test('seven pours score all eight feasible bowls, including the add-only alterna
     assert.deepEqual(simulate(p, real, [pink]).scores, [100]);
     scores.push(...simulate(direct, real, [pink]).scores);
   }
-  assert.equal(direct.projected.min, Math.min(...scores));
-  assert.equal(direct.projected.max, Math.max(...scores));
-  assert.deepEqual(p.direct, direct.projected);
+  assert.equal(p.direct.min, Math.min(...scores));
+  assert.equal(p.direct.max, Math.max(...scores));
   assert.throws(() => resolveBowl(Array(9).fill('.88'), palettes.all, 'seven'), /倒半 7 次/);
 });
 
 test('uncertain history respects both the lowest pour volume and the highest fill volume', () => {
   const start = empty().with(0, '.6');
-  const p = recommend('DEB1AC', start, 'all', true, 'range');
+  const p = recommend('DEB1AC', start, 'all', 'range');
   assert.equal(p.steps[0].type, 'add');
   for (const n of [153 / 256, 154 / 256]) {
     const [points] = simulate(p, start.with(0, n), [pink]).scores;
     assert.ok(points >= p.projected.min && points <= p.projected.max);
   }
   const nearFull = [0, 1, 0, 0, 0, 0, 4, 4, 0];
-  assert.equal(recommend('5AA17D', nearFull, 'all', false, 'range').taps, 0);
-  assert.equal(recommend('5AA17D', nearFull, 'all', false, 'exact').taps, 1);
+  const rounded = recommend('5AA17D', nearFull, 'all', 'range');
+  const exact = recommend('5AA17D', nearFull, 'all', 'exact');
+  assert.deepEqual(rounded.direct, rounded.current);
+  assert.equal(rounded.steps[0].type, 'halve');
+  assert.equal(exact.direct.total, 10);
+  assert.equal(rounded.projected.min, 100);
+  assert.equal(exact.projected.min, 100);
 });
 
 test('a displayed zero can be residual paint, blank jars stay empty', () => {
@@ -502,7 +506,7 @@ test('a displayed zero can be residual paint, blank jars stay empty', () => {
 });
 
 test('unknown pour count covers intermediate values as well as the rounding boundaries', () => {
-  const p = recommend('DEB1AC', trio('0.13'), 'all', true, 'range');
+  const p = recommend('DEB1AC', trio('0.13'), 'all', 'range');
   assert.equal(p.projected.min, 100);
   assert.ok(p.taps <= 8 && p.halves <= 1);
   const values = [1 / 8, 33 / 256, 17 / 128, 69 / 512];

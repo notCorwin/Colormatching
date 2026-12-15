@@ -267,7 +267,7 @@
       return;
     }
     $('result').setAttribute('aria-busy', 'true');
-    const args = [target.value, values, mode(), $('allow-half').checked, 'infer', halvings];
+    const args = [target.value, values, mode(), 'infer', halvings];
     timer = setTimeout(() => calculate(args), submit ? 0 : 120);
   }
 
@@ -344,8 +344,6 @@
         (p.halves ? '倒半 ' + p.halves + ' 次' : '无需倒半') + '。调好后共' + volume + '。';
     } else if (p.projected.min === 100) {
       summary = '已经达到目标，无需再加颜料。';
-    } else if (!p.allowHalf) {
-      summary = '只加整滴无法提高预计最低匹配度。可以勾选「允许倒掉一半」再试。';
     } else {
       summary = '暂时没有找到匹配度更高的调整方法。';
     }
@@ -419,7 +417,6 @@
   $('steps').onchange = () => {
     $('shortcut').hidden = !plan?.shortcut || !!$('steps').querySelector(':checked');
   };
-  $('allow-half').onchange = () => update();
   $('halve').onclick = () => {
     if (overfill) {
       writeAmounts(overfill.map(n => n / 2));
@@ -440,7 +437,6 @@
     target.value = '#DEB1AC';
     form.elements.season.value = 'all';
     jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
-    $('allow-half').checked = true;
     update();
   };
   function restore() {

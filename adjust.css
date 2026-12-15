@@ -5,7 +5,7 @@
 #palette:disabled label, #palette:disabled input { cursor: default }
 #palette:disabled label:not(:has(:checked)) { color: var(--muted); background: none }
 #bowl { margin-top: 21px }
-#bowl legend, .options, .estimate { display: flex; align-items: center; justify-content: space-between; gap: 6px }
+#bowl legend, .estimate { display: flex; align-items: center; justify-content: space-between; gap: 6px }
 #bowl legend { width: 100%; flex-wrap: wrap }
 #amount-tip { color: var(--muted); font-size: 13px; margin-top: 6px; text-wrap: pretty }
 #amount-info { margin: 12px 0 3px; color: var(--accent); font-size: 13px; line-height: 1.65; text-wrap: pretty }
@@ -41,10 +41,7 @@
 .paint.active input { background: #f2f7f0; border-color: #92b29f }
 .paint input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px #25826520 }
 .paint input[aria-invalid=true] { border-color: #ac4023; background: #fff6f3 }
-.options { margin-top: 4px; flex-wrap: wrap }
-.options label { cursor: pointer; display: flex; min-height: 44px; align-items: center; gap: 8px; font-size: 14px; font-weight: 550 }
-input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; cursor: pointer }
-.amount-actions { margin-left: auto; display: flex; gap: 16px }
+.amount-actions { display: flex; justify-content: flex-end; gap: 16px; margin-top: 4px }
 .amount-actions button { font-size: 13px }
 #halve:disabled { color: var(--muted); cursor: default; text-decoration: none; font-weight: 400 }
 
@@ -81,7 +78,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(-
   width: 26px; height: 26px; border-radius: 50%; font-size: 14px; font-weight: 700;
   text-align: center; line-height: 26px; flex: 0 0 auto; background: #eaf0e9; color: var(--accent);
 }
-#steps input { margin-left: auto }
+#steps input { width: 18px; height: 18px; margin: 0 0 0 auto; accent-color: var(--accent); flex: 0 0 auto; cursor: pointer }
 #steps label:has(:checked) { color: var(--muted); background: #f2f6f0 }
 #steps label:has(:checked) .number { color: white; background: var(--accent) }
 #steps small { display: block; color: var(--muted); font-size: 13px; font-weight: 400 }
