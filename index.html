@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#f6f5ee">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f5ee">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121715">
   <title>继续调色 · Colormatching</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="adjust.css">
@@ -27,7 +29,7 @@
       <svg aria-hidden="true" class="logo" viewBox="0 0 44 44">
         <rect x="4" y="7" width="15" height="34" rx="4" fill="#ed826a"/>
         <rect x="4" y="7" width="15" height="34" rx="4" transform="rotate(34 12 33)" fill="#f6c657"/>
-        <rect x="4" y="7" width="15" height="34" rx="4" transform="rotate(68 12 33)" fill="#206450"/>
+        <rect x="4" y="7" width="15" height="34" rx="4" transform="rotate(68 12 33)" fill="currentColor"/>
         <circle cx="12" cy="33" r="2.6" fill="#fff"/>
       </svg>
       <h1>继续调色</h1>
@@ -94,8 +96,8 @@
         <p id="summary" role="status"></p>
         <div id="placeholder">
           <svg viewBox="0 0 136 98" aria-hidden="true">
-            <g fill="none" stroke="#507d67" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5">
-              <path d="M20 58h96c-4 22-21 32-48 32S24 80 20 58Z" fill="#e8efe7"/>
+            <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5">
+              <path d="M20 58h96c-4 22-21 32-48 32S24 80 20 58Z" class="empty-bowl"/>
               <path d="M33 69c5 7 12 10 20 12M100 69l-5 5"/>
               <path d="M66 5s-13 15-13 23a13 13 0 0 0 26 0C79 20 66 5 66 5Z" fill="#f9d275"/>
               <path d="M60 27q-1 5 4 7"/>

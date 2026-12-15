@@ -11,7 +11,7 @@
 #amount-info { margin: 12px 0 3px; color: var(--accent); font-size: 13px; line-height: 1.65; text-wrap: pretty }
 #capacity { color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap }
 #total { color: var(--accent); font-size: 15px; font-weight: 700 }
-#amount-error, #capacity.invalid, .invalid #total { color: #97331d; font-size: 13px }
+#amount-error, #capacity.invalid, .invalid #total { color: var(--error); font-size: 13px }
 #amount-error { margin-top: 12px }
 
 .paints { display: grid; grid-template-columns: repeat(10, 1fr); padding: 3px 0; row-gap: 18px; margin: 15px -5px 8px }
@@ -20,7 +20,7 @@
   text-align: center; color: var(--muted); font-size: 13px; line-height: 1.35;
 }
 .paint:nth-child(6) { grid-column: 2 / span 2 }
-.paint.active { color: var(--ink); font-weight: 700 }
+.paint.active { color: var(--ink); font-weight: 700; --field: #f2f7f0; --field-border: #92b29f }
 .add-paint {
   flex-direction: column; gap: 9px; width: calc(100% - 8px); min-width: 44px; min-height: 44px;
   border-radius: 10px; font: inherit; user-select: none;
@@ -42,14 +42,13 @@
 .paint .add-paint:enabled:active .disc { transform: scale(.93) }
 .paint.active .disc { outline: 2px solid color-mix(in srgb, var(--paint) 70%, #555e55); outline-offset: 2px }
 .paint input {
-  width: calc(100% - 10px); height: 44px; padding: 2px; border: 1px solid #cdd3ca; border-radius: 10px;
-  text-align: center; color: var(--ink); font-size: 16px; font-weight: 550; background: #fff;
+  width: calc(100% - 10px); height: 44px; padding: 2px; border: 1px solid var(--field-border); border-radius: 10px;
+  text-align: center; color: var(--ink); font-size: 16px; font-weight: 550; background: var(--field);
 }
-.paint input::placeholder { color: #828980; opacity: 1; font-weight: 400 }
+.paint input::placeholder { color: var(--placeholder); opacity: 1; font-weight: 400 }
 .paint input.compact { padding-inline: 0; letter-spacing: -.075em }
-.paint.active input { background: #f2f7f0; border-color: #92b29f }
-.paint input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px #25826520 }
-.paint input[aria-invalid=true] { border-color: #ac4023; background: #fff6f3 }
+.paint input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-halo) }
+.paint input[aria-invalid=true] { border-color: var(--error-border); background: #fff6f3 }
 .amount-actions { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 4px }
 .amount-actions button { font-size: 13px }
 .amount-actions button:disabled { color: var(--muted); cursor: default; text-decoration: none; font-weight: 400 }
@@ -79,7 +78,8 @@
 #copy-plan { margin-left: auto }
 #summary { font-size: 14px; color: var(--muted); text-wrap: pretty }
 #placeholder { margin: auto; text-align: center; color: var(--muted); font-size: 14px; max-width: 310px; padding: 32px 18px 90px }
-#placeholder > svg { width: 122px; margin: 0 auto 16px }
+#placeholder > svg { width: 122px; margin: 0 auto 16px; color: #507d67 }
+.empty-bowl { fill: #e8efe7 }
 #placeholder h3 { color: var(--ink); font-size: 17px; margin-bottom: 6px }
 #steps { display: grid; font-size: 14px; padding: 0; margin-block: 16px 0; list-style: none; gap: 8px }
 #steps label {
@@ -93,7 +93,7 @@
 }
 #steps input { width: 18px; height: 18px; margin: 0 0 0 auto; accent-color: var(--accent); flex: 0 0 auto; cursor: pointer }
 #steps label:has(:checked) { color: var(--muted); background: #f2f6f0 }
-#steps label:has(:checked) .number { color: white; background: var(--accent) }
+#steps label:has(:checked) .number { color: var(--surface); background: var(--accent) }
 #steps small { display: block; color: var(--muted); font-size: 13px; font-weight: 400 }
 .add-line, .ingredient { display: flex; align-items: center; gap: 5px 9px; flex-wrap: wrap }
 .ingredient { white-space: nowrap; gap: 5px }
@@ -104,6 +104,30 @@
 #note { margin-top: 16px; padding: 12px 14px; background: #f3f5ee; border-radius: 12px; color: #485f4f; font-size: 13px; line-height: 1.65 }
 #shortcut { margin-top: 14px; color: var(--accent); font-size: 13px; line-height: 1.65; text-wrap: pretty }
 .footnote { color: var(--muted); font-size: 13px; padding: 18px 5px 32px; line-height: 1.7; text-align: center }
+
+@media (prefers-color-scheme: dark) {
+  .paint.active { --field: #243c31; --field-border: #68967f }
+  .paint input[aria-invalid=true] { background: #3c2520 }
+
+  /* Only the edges adapt. The paint and comparison colours stay exact. */
+  .disc, .ingredient::before { box-shadow: inset 0 0 0 1px #ffffff80 }
+  .paint.active .disc { outline-color: color-mix(in srgb, var(--paint) 50%, var(--ink)) }
+  .color { background-color: #293730; box-shadow: inset 0 0 0 1px #ffffff1a }
+  .color + .color { border-left-color: #ffffff40 }
+  .color.empty {
+    color: #bdcec3;
+    background: repeating-linear-gradient(-45deg, #242f29, #242f29 7px, #29362f 7px, #29362f 9px);
+  }
+  #goal.empty { background: #2c3d34 }
+  #placeholder > svg { color: #91c2a8 }
+  .empty-bowl { fill: #2c473a }
+
+  #steps label:hover { background: #26342d; border-color: #618570 }
+  .number { background: #2b473b }
+  #steps label:has(:checked) { background: #24312a }
+  #note { background: #27352d; color: #c0d4c6 }
+}
+
 @media (max-width: 960px) {
   #entry { padding: 12px 18px 20px }
   .estimate, .result-head, #summary, #steps, #note, #shortcut { margin-inline: 8px }

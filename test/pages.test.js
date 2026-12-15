@@ -39,6 +39,21 @@ test('online and portable builds both open the adjustment tool directly', () => 
   }
 });
 
+test('both builds match the browser theme color to the light and dark page backgrounds', () => {
+  for (const html of [read(12, 'index.html'), read('portable', 'Colormatching.html')]) {
+    assert.match(html, /<meta name="color-scheme" content="light dark">/);
+    const [light, dark] = html.split(/@media\s*\(prefers-color-scheme:\s*dark\)/);
+    const colors = new Set();
+    for (const [scheme, css] of [['light', light], ['dark', dark]]) {
+      assert.ok(css?.includes('color-scheme: ' + scheme + ';'));
+      const [, background] = css.match(/--paper:\s*(#[\da-f]+);/i);
+      colors.add(background);
+      assert.ok(html.includes(`<meta name="theme-color" media="(prefers-color-scheme: ${scheme})" content="${background}">`));
+    }
+    assert.equal(colors.size, 2);
+  }
+});
+
 test('an in-place Pages rebuild retires both standalone tools and leaves unrelated files alone', () => {
   const dir = path.join(root, 'rebuild');
   fs.mkdirSync(dir);

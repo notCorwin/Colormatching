@@ -1,10 +1,18 @@
 :root {
   color-scheme: light;
   --paper: #f6f5ee;
+  --surface: #fff;
   --ink: #202c27;
   --muted: #626b64;
   --accent: #155944;
   --line: #e4e5dd;
+  --field: var(--surface);
+  --field-border: #cdd3ca;
+  --placeholder: #828980;
+  --focus-ring: #227d61;
+  --focus-halo: #25826520;
+  --error: #97331d;
+  --error-border: #ac4023;
   font: 16px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -26,7 +34,7 @@ button, a, .seasons label {
   -webkit-tap-highlight-color: #19674919;
   transition: color .15s, background-color .15s, box-shadow .15s;
 }
-:focus-visible, .seasons label:has(:focus-visible) { outline: 3px solid #227d61; outline-offset: 3px }
+:focus-visible, .seasons label:has(:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 3px }
 svg { display: block; flex-shrink: 0 }
 .symbols { width: 0; height: 0; position: absolute }
 .icon { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round }
@@ -37,25 +45,25 @@ svg { display: block; flex-shrink: 0 }
 .top, .brand, .result-head, .field-head, .dialog-head { display: flex; align-items: center }
 .top { padding: clamp(20px, 5vh, 64px) 0 clamp(20px, 4vh, 50px); justify-content: space-between }
 .brand { gap: 10px }
-.logo { width: 40px }
+.logo { width: 40px; color: #206450 }
 .brand-name { color: var(--muted); font-size: 15px; margin-left: 4px; border-left: 1px solid #cccfc7; padding-left: 14px }
 .game { padding: 0 17px; border: 1px solid #cdd3c9; border-radius: 12px; color: var(--ink) }
 .game:hover { background: #e9ebe2 }
 .game .icon { transform: rotate(-45deg); width: 17px }
 
 .workspace { display: grid; gap: 22px }
-.card { background: #fff; border-radius: 24px; box-shadow: 0 0 0 1px #1522150c, 0 3px 5px #26311e04, 0 12px 28px #26311e05 }
+.card { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px #1522150c, 0 3px 5px #26311e04, 0 12px 28px #26311e05 }
 
 .field-head, .dialog-head { justify-content: space-between }
 .field-head, legend { font-weight: 600; font-size: 14px }
 .field-head button { font-size: 13px }
-.input { background: #fff; display: flex; border-radius: 12px; border: 1px solid #cdd3ca }
-.input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #25826520 }
-.input:has([aria-invalid=true]) { border-color: #ac4023 }
+.input { background: var(--field); display: flex; border-radius: 12px; border: 1px solid var(--field-border) }
+.input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-halo) }
+.input:has([aria-invalid=true]) { border-color: var(--error-border) }
 #target { border-radius: 12px; width: 100%; min-width: 0; height: 48px; padding: 0 0 0 14px; font: 500 17px Menlo, Consolas, monospace; outline: 0 }
 #clear, .close { min-width: 44px; color: var(--muted); border-radius: 10px }
 #clear:hover, .close:hover { color: var(--ink); background: #f4f6f0 }
-#error { margin-top: 7px; font-size: 13px; color: #97331d }
+#error { margin-top: 7px; font-size: 13px; color: var(--error) }
 fieldset { margin-top: 18px; border: 0; min-width: 0 }
 .seasons { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 9px; padding: 4px; background: #f2f3ee; border-radius: 12px }
 .seasons label { position: relative; min-height: 40px; border-radius: 9px; color: #535e55 }
@@ -64,14 +72,14 @@ fieldset { margin-top: 18px; border: 0; min-width: 0 }
 .seasons input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0 }
 
 dialog {
-  width: min(92vw, 510px); max-height: 90dvh; background: white; color: var(--ink);
+  width: min(92vw, 510px); max-height: 90dvh; background: var(--surface); color: var(--ink);
   padding: 0; border: 0; border-radius: 20px; overscroll-behavior: contain; box-shadow: 0 20px 60px #19271e1a;
 }
 dialog::backdrop { background: #15271d66 }
-.dialog-head { position: sticky; top: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); background: #fff }
+.dialog-head { position: sticky; top: 0; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--line); background: var(--surface) }
 .dialog-head h2 { font-size: 19px }
 textarea { margin: 20px 5%; width: 90%; border: 1px solid #a2aa9e; border-radius: 10px; padding: 10px }
-#toast { position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--ink); color: white; font-size: 14px; border-radius: 14px; padding: 12px 18px; pointer-events: none; width: max-content; max-width: 90vw }
+#toast { position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--surface); font-size: 14px; border-radius: 14px; padding: 12px 18px; pointer-events: none; width: max-content; max-width: 90vw }
 #toast:empty { display: none }
 
 :root:has(#site-update) { scroll-padding-bottom: 90px }
@@ -86,6 +94,45 @@ textarea { margin: 20px 5%; width: 90%; border: 1px solid #a2aa9e; border-radius
 #site-update a:hover { text-decoration: underline; text-underline-offset: .26em }
 #site-update button { min-width: 44px; color: #495c52 }
 #site-update ~ #toast { bottom: max(84px, env(safe-area-inset-bottom)) }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #121715;
+    --surface: #1d2421;
+    --ink: #edf2ed;
+    --muted: #acbbb2;
+    --accent: #8be0b9;
+    --line: #3a463f;
+    --field: #151b18;
+    --field-border: #65756c;
+    --placeholder: #95a49b;
+    --focus-ring: var(--accent);
+    --focus-halo: #73d6ad38;
+    --error: #ffad96;
+    --error-border: #ef8e74;
+  }
+  .logo { color: #419e7a }
+  .brand-name { border-color: var(--line) }
+  .game { border-color: var(--field-border) }
+  .game:hover, #clear:hover, .close:hover { background: #303c36 }
+  .plain:hover, .plain:focus-visible { color: #b6f5d7 }
+  .card { box-shadow: 0 0 0 1px #ffffff12, 0 3px 6px #0002, 0 12px 28px #0002 }
+  #target::placeholder { color: var(--placeholder); opacity: 1 }
+  .input:has([aria-invalid=true]), .paint input[aria-invalid=true] { --focus-halo: #ef8e7438 }
+  .seasons { background: var(--field) }
+  .seasons label { color: var(--muted) }
+  .seasons label:hover { background: #29342e; color: var(--ink) }
+  .seasons label:has(:checked) {
+    color: var(--accent); background: #2b473b; box-shadow: 0 1px 4px #0003, 0 0 0 1px #82deb536;
+  }
+  dialog { box-shadow: 0 0 0 1px var(--line), 0 20px 60px #0006 }
+  dialog::backdrop { background: #040806ad }
+  textarea { background: var(--field); border-color: var(--field-border) }
+  #site-update { background: #213d33; border-color: #4b8069; box-shadow: 0 4px 20px #0005 }
+  #site-update button { color: var(--ink) }
+}
+
 @media (max-height: 380px) {
   #site-update { position: static }
 }

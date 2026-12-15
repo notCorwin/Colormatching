@@ -57,6 +57,8 @@ copy(localStorage.getItem('cm_match_cur'))
 
 ## 在线和离线使用
 
+页面会跟随系统自动切换浅色和深色主题，无需刷新。颜料、当前色、调整后颜色和目标色保持原色，输入和勾选进度也会保留。
+
 [首页](https://notcorwin.github.io/Colormatching/)直接打开「继续调色」。旧的 `adjust.html` 链接会跳到首页，保留查询参数、色盘和目标色。
 
 离线使用时，可以在项目目录双击 [index.html](index.html)，也可以运行 `node build.js` 生成 `dist/Colormatching.html`。把这个文件单独拷走就能使用，无需启动服务器。
