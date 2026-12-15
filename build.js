@@ -23,9 +23,9 @@ function build(directory, version) {
         assets.add(css);
         return '<style>\n' + read(css) + '</style>';
       })
-      .replace(/  <script defer src="([\w.-]+)"><\/script>\n/g, (_, js) => {
+      .replace(/  <script defer src="([\w.-]+)"( data-solver)?><\/script>\n/g, (_, js, attrs) => {
         assets.add(js);
-        scripts.push(script(js));
+        scripts.push(script(js, attrs));
         return '';
       })
       // Inline scripts cannot use defer. Start them after the controls exist.

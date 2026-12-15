@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const { seasons, swatch, targetHash, readHash, copy } = window.PageUtils;
   const { palettes, parseTarget, amounts } = window.Recipes;
-  const { resolveBowl, formatAmount, mixer, recommend } = window.Adjust;
+  const { resolveBowl, formatAmount, mixer, recommend, addDrop, addBlockReason } = window.Adjust;
   const form = $('entry');
   const target = $('target');
   const mode = () => form.elements.season.value;
@@ -21,30 +21,39 @@
   const sum = values => values.reduce((a, b) => a + b, 0);
   const percent = color => (color.min === color.max ? color.min : color.min + '–' + color.max) + '%';
   let sample = false;
+  let activePalette;
   let plan;
   let timer;
+  let worker;
   let original;
   let halvings = 0;
   let overfill;
 
   seasons();
   const jars = palettes.all.names.map((_, i) => {
-    const label = document.createElement('label');
+    const jar = document.createElement('div');
+    const add = document.createElement('button');
     const disc = document.createElement('span');
     const name = document.createElement('span');
     const input = document.createElement('input');
-    label.className = 'paint';
+    jar.className = 'paint';
+    add.type = 'button';
+    add.className = 'add-paint';
+    add.onclick = () => increment(i);
     disc.className = 'disc';
+    disc.setAttribute('aria-hidden', 'true');
+    add.append(disc, name);
     input.type = 'text';
     input.inputMode = 'decimal';
-    input.name = 'amount-' + i;
+    input.id = input.name = 'amount-' + i;
+    add.setAttribute('aria-controls', input.id);
     input.placeholder = '0';
     input.autocomplete = 'off';
     input.spellcheck = false;
     input.setAttribute('aria-describedby', 'amount-tip amount-error');
-    label.append(disc, name, input);
-    $('amounts').append(label);
-    return { label, name, input };
+    jar.append(add, input);
+    $('amounts').append(jar);
+    return { jar, add, disc, name, input };
   });
   const fields = () => jars.map(jar => jar.remainder ?? jar.input.value);
   function endHalving(edited) {
@@ -63,11 +72,29 @@
     });
   }
 
+  function increment(i) {
+    const { input } = jars[i];
+    try {
+      const next = addDrop(fields(), palettes[mode()], i);
+      endHalving(input);
+      input.value = next.text;
+      jars[i].remainder = next.remainder;
+      update();
+    } catch (error) {
+      $('amount-error').textContent = error.message;
+      $('amount-error').hidden = false;
+    }
+  }
+
   function showPalette() {
     const palette = palettes[mode()];
-    jars.forEach(({ label, name, input }, i) => {
-      label.style.setProperty('--paint', palette.colors[i]);
+    if (activePalette === palette) return;
+    activePalette = palette;
+    jars.forEach(({ jar, add, disc, name, input }, i) => {
+      jar.style.setProperty('--paint', palette.colors[i]);
+      swatch(disc, palette.colors[i]);
       name.textContent = palette.names[i];
+      add.setAttribute('aria-label', palette.names[i] + '加 1 份');
       input.setAttribute('aria-label', palette.names[i] + '份数');
     });
   }
@@ -82,7 +109,6 @@
   function inference(start, palette) {
     if (!start.low) return '';
     if (halvings) return '已将份数和取整误差一起减半，颜色预览为估计值。';
-    if (start.incompatible) return '这些份数无法从空盘调出，请核对各罐。暂按取整范围估算。';
     if (start.minimumHalves === 0) return '不倒半也能得到这组份数。计算时已考虑可能的取整误差。';
     if (start.minimumHalves === 8) return '若已填全，至少倒半 8 次。已按取整范围计算。';
     if (start.candidatesAtMinimum) {
@@ -116,22 +142,25 @@
       const values = original ?? fields();
       const start = resolveBowl(values, palette, 'infer', halvings);
       $('halve').disabled = !start.maxTotal;
-      if (halvings) writeAmounts(start.remainders ? start.entered : start.counts, start.remainders);
-      jars.forEach(({ label, input }, i) => {
+      const blocked = addBlockReason(start);
+      if (halvings) writeAmounts(start.entered, start.remainders);
+      jars.forEach(({ jar, add, input }, i) => {
+        add.disabled = !!blocked;
         input.classList.toggle('compact', input.value.length >= 6);
-        label.classList.toggle('active', (start.high ?? start.counts)[i] > 0);
+        jar.classList.toggle('active', (start.high ?? start.counts)[i] > 0);
       });
       const rgb = mixer(palette)(start.counts);
       paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
       $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
         '约 ' + decimal.format(Math.round(sum(start.counts) * 1000) / 1000);
-      const info = inference(start, palette);
+      const info = blocked || inference(start, palette);
       $('amount-info').textContent = info;
       $('amount-info').hidden = !info;
-      return values;
+      if (!start.incompatible) return values;
     } catch (error) {
       // An overfilled bowl can be fixed by halving valid entries together.
       overfill = error.entered;
+      for (const { add } of jars) add.disabled = true;
       $('halve').disabled = !overfill;
       paint('before', null, '待核对');
       const field = jars[error.slot]?.input;
@@ -165,10 +194,18 @@
     } catch (error) {
       paint('goal', null, '待输入');
       $('home-link').hash = '';
-      if (submit) {
+      const text = target.value.trim();
+      const partial = text.match(/^#?([0-9a-f]{0,5})$/i);
+      // Expanding an error on blur would move a swatch between pointerdown
+      // and click. Keep partial input feedback in the result card instead.
+      $('prompt').textContent = text && partial
+        ? '色号还差 ' + (6 - partial[1].length) + ' 位' : '这盘颜料还差几滴？';
+      if (submit || !partial) {
         $('error').textContent = error.message;
         $('error').hidden = false;
         target.setAttribute('aria-invalid', 'true');
+      }
+      if (submit) {
         target.focus();
         target.select();
       }
@@ -176,28 +213,62 @@
     }
   }
 
-  function busy(value) {
-    $('generate').disabled = value;
-    $('generate').firstChild.textContent = value ? '正在计算… ' : '计算调整步骤 ';
-    $('entry').setAttribute('aria-busy', value);
+  // Use the same libraries in a worker, including in a single-file build.
+  // Local file URLs cannot import scripts, so the unbundled file can fall
+  // back to the main thread after the same input delay.
+  function createWorker() {
+    const scripts = Array.from(document.querySelectorAll('script[data-solver]'));
+    if (!window.Worker || !scripts.length ||
+        (location.protocol === 'file:' && scripts.some(s => s.src))) return null;
+    let url;
+    try {
+      const source = scripts.map(s => s.src ? 'importScripts(' + JSON.stringify(s.src) + ');' : s.textContent);
+      url = URL.createObjectURL(new Blob([
+        'self.window = self;\n', source.join('\n'),
+        '\nself.onmessage = event => postMessage(Adjust.recommend(...event.data));',
+      ], { type: 'text/javascript' }));
+      return new Worker(url);
+    } catch {
+      return null;
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+
+  function stopWorker() {
+    if (!worker) return;
+    worker.onmessage = worker.onerror = null;
+    worker.terminate();
+    worker = undefined;
   }
 
   function resetResult() {
     clearTimeout(timer);
-    busy(false);
+    if (worker?.onmessage) stopWorker();
+    $('result').setAttribute('aria-busy', 'false');
     plan = null;
     for (const id of ['after', 'estimate', 'steps', 'copy-plan', 'note', 'shortcut']) $(id).hidden = true;
     $('steps').replaceChildren();
+    $('copy-plan').onclick = null;
     $('summary').textContent = '';
     $('placeholder').hidden = false;
     document.title = '继续调色 · Colormatching';
   }
 
-  function update() {
+  function update(submit = false) {
     resetResult();
-    previewTarget();
+    const validTarget = previewTarget(submit);
     showPalette();
-    previewBowl();
+    const values = previewBowl(submit && validTarget);
+    if (!validTarget) return;
+    $('placeholder').hidden = true;
+    if (!values) {
+      $('summary').textContent = '请先核对当前颜料份数。';
+      return;
+    }
+    $('result').setAttribute('aria-busy', 'true');
+    const args = [target.value, values, mode(), $('allow-half').checked, 'infer', halvings];
+    timer = setTimeout(() => calculate(args), submit ? 0 : 120);
   }
 
   function formatSteps(p) {
@@ -302,27 +373,40 @@
     ].join('\n'), '调整步骤已复制');
   }
 
-  function calculate(scroll = true) {
-    resetResult();
-    if (!previewTarget(true)) return;
-    const values = previewBowl(true);
-    if (!values) return;
-    busy(true);
-    timer = setTimeout(() => {
-      try {
-        render(recommend(target.value, values, mode(), $('allow-half').checked, 'infer', halvings));
-        if (scroll && matchMedia('(max-width: 760px)').matches) {
-          $('result-heading').focus({ preventScroll: true });
-          $('comparison').scrollIntoView({ block: 'start' });
-        }
-      } catch (error) {
-        $('error').textContent = error.message;
-        $('error').hidden = false;
-      } finally { busy(false); }
-    }, 0);
+  function calculate(args) {
+    $('summary').textContent = '正在计算…';
+    if (worker === undefined) worker = createWorker();
+    if (worker) {
+      worker.onmessage = ({ data }) => {
+        worker.onmessage = worker.onerror = null;
+        render(data);
+        $('result').setAttribute('aria-busy', 'false');
+      };
+      worker.onerror = event => {
+        event.preventDefault();
+        stopWorker();
+        worker = null;
+        calculate(args);
+      };
+      worker.postMessage(args);
+      return;
+    }
+    try {
+      render(recommend(...args));
+    } catch (error) {
+      $('summary').textContent = error.message;
+    } finally {
+      $('result').setAttribute('aria-busy', 'false');
+    }
   }
 
-  form.onsubmit = event => { event.preventDefault(); calculate(); };
+  form.onsubmit = event => { event.preventDefault(); update(true); };
+  form.onkeydown = event => {
+    if (event.key === 'Enter' && event.target.type === 'text' && !event.isComposing) {
+      event.preventDefault();
+      if (!plan) update(true);
+    }
+  };
   target.oninput = () => { sample = false; update(); };
   bindHexInput(target, () => sample);
   $('clear').onclick = () => {
@@ -330,28 +414,25 @@
     target.oninput();
     target.focus();
   };
-  $('seasons').onchange = update;
-  $('amounts').oninput = event => { endHalving(event.target); resetResult(); previewBowl(); };
+  $('seasons').onchange = () => update();
+  $('amounts').oninput = event => { endHalving(event.target); update(); };
   $('steps').onchange = () => {
     $('shortcut').hidden = !plan?.shortcut || !!$('steps').querySelector(':checked');
   };
-  $('allow-half').onchange = () => { if (plan) calculate(false); };
+  $('allow-half').onchange = () => update();
   $('halve').onclick = () => {
     if (overfill) {
       writeAmounts(overfill.map(n => n / 2));
-      previewBowl();
-      return;
+    } else {
+      original ??= fields();
+      halvings++;
     }
-    original ??= fields();
-    halvings++;
-    if (plan || $('generate').disabled) calculate(false);
-    else { resetResult(); previewBowl(); }
+    update();
   };
   $('reset').onclick = () => {
     endHalving();
     for (const { input } of jars) input.value = '';
-    resetResult();
-    previewBowl();
+    update();
   };
   $('example').onclick = () => {
     endHalving();
@@ -361,7 +442,6 @@
     jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
     $('allow-half').checked = true;
     update();
-    calculate();
   };
   function restore() {
     const saved = readHash();

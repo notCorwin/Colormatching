@@ -13,20 +13,24 @@
   const empty = () => Array(9).fill(0);
   const HALF = -1;
 
-  // After a manual cut, editing one jar must not turn the other jars'
-  // estimates into exact numbers. Keep their bounds for the next edit.
-  class Remainder {
-    constructor(start, i) {
-      const column = start.rows?.map(row => row[i]);
-      this.low = column ? Math.min(...column) : start.low[i];
-      this.high = column ? Math.max(...column) : start.high[i];
-      this.value = Math.max(this.low, Math.min(this.high, start.entered[i]));
-      this.exact = this.low === this.high;
-    }
+  // Keep the precision of taps and cuts when another jar changes. Plain
+  // data also survives structured cloning into the calculation worker.
+  function portion(value, low = value, high = value) {
+    return { value, low, high, exact: low === high };
+  }
+
+  function remainder(start, i) {
+    const column = start.rows?.map(row => row[i]);
+    const low = column ? Math.min(...column) : start.low?.[i] ?? start.counts[i];
+    const high = column ? Math.max(...column) : start.high?.[i] ?? start.counts[i];
+    return portion(Math.max(low, Math.min(high, start.entered[i])), low, high);
   }
 
   function parseAmount(raw, name, i) {
-    if (raw instanceof Remainder) return raw;
+    if (raw && typeof raw === 'object' && [raw.low, raw.value, raw.high].every(Number.isFinite) &&
+        0 <= raw.low && raw.low <= raw.value && raw.value <= raw.high && raw.high <= limit) {
+      return portion(raw.value, raw.low, raw.high);
+    }
     let value = raw;
     let exact = raw === 0;
     let residual = false;
@@ -57,16 +61,18 @@
   // Use plain decimals the input parser can read, even for tiny amounts.
   // Prefer a shorter fraction only when it reproduces the same number.
   const editable = new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 17 });
+  function simpleFraction(n) {
+    for (let d = 1; d <= 1024; d++) {
+      const p = Math.round(n * d);
+      if (p / d === n) return [p, d];
+    }
+  }
+
   function formatAmount(n, mode = 'auto') {
     const text = editable.format(n);
-    if (text.length > 6) {
-      for (let d = 2; d <= 1024; d++) {
-        const p = Math.round(n * d);
-        if (p / d === n) {
-          const fraction = p + '/' + d;
-          return fraction.length < text.length ? fraction : text;
-        }
-      }
+    const fraction = text.length > 6 && simpleFraction(n)?.join('/');
+    if (fraction && fraction.length < text.length) {
+      return fraction;
     }
     // Keep an explicit 0.260 / 2 exact after editing a different jar.
     if (mode !== 'exact' && !Number.isInteger(n * 64) && /^\d+\.\d{1,2}$/.test(text)) return n.toFixed(3);
@@ -79,6 +85,29 @@
     error.total = sum(entered);
     error.entered = entered;
     throw error;
+  }
+
+  function addBlockReason(start) {
+    if (start.incompatible) return '这些份数无法从空盘调出，请先核对各罐。';
+    if (start.maxTotal + 1 <= limit) return '';
+    if (start.minTotal + 1 > limit) return '剩余容量不足 1 份，请先减半或修改份数。';
+    return '考虑取整误差后，再加 1 份可能超量。若知道准确份数，请填分数或至少三位小数。';
+  }
+
+  function addDrop(values, palette, i) {
+    const start = resolveBowl(values, palette, 'infer');
+    const reason = addBlockReason(start);
+    if (reason) throw new Error(reason);
+    const entry = parseAmount(values[i], palette.names[i], i);
+    // A positive badge keeps exactly the same rounding cell, shifted by
+    // one. Use cents so 0.14 + 1 never turns into 1.1400000000000001.
+    if (!entry.exact && entry.cents > 0) return { text: String((entry.cents + 100) / 100) };
+    // Shift exact fractions before division, so 2/3 becomes 5/3 and
+    // 0.140 + 1 does not display a floating-point tail.
+    const [p, d] = simpleFraction(entry.value) ?? [entry.value, 1];
+    const next = entry.exact ? portion((p + d) / d) :
+      portion(entry.value + 1, (entry.low ?? 0) + 1, (entry.high ?? 0.005) + 1);
+    return { text: formatAmount(next.value, next.exact ? 'auto' : 'exact'), remainder: next };
   }
 
   // A displayed c/100 covers [(2c-1)/200, (2c+1)/200). Use integer
@@ -116,7 +145,7 @@
   function inferHistory(entries, low, high) {
     // A nonempty game bowl is above 0.3 after the last legal cut. A
     // partial form or a custom exact fraction need not have a game history.
-    if (sum(high) <= 0.3 || entries.some(e => e instanceof Remainder ||
+    if (sum(high) <= 0.3 || entries.some(e => (!e.exact && e.low != null) ||
         (e.exact && !Number.isInteger(e.value * 128)))) return {};
     // At scale 2^j, drops added during the last j stages are integers.
     // The fractional parts all came from a single cut of at most 10.001.
@@ -158,7 +187,7 @@
         start.low = scale(start.low);
         start.high = scale(start.high);
       }
-      if (start.rows || start.low) start.remainders = start.counts.map((_, i) => new Remainder(start, i));
+      start.remainders = start.counts.map((_, i) => remainder(start, i));
       return start;
     }
     if (!Array.isArray(values) || values.length !== 9) throw new Error('需要九种颜料的份数。');
@@ -174,7 +203,7 @@
 
     // At most six pours: the 1/64 grid contains every coarser grid,
     // and each rounding cell contains at most one grid point.
-    if (mode === 'auto' && !entries.some(e => e instanceof Remainder)) {
+    if (mode === 'auto' && !entries.some(e => !e.exact && e.low != null)) {
       const counts = entries.map(e => gridValues(e, 64)[0]);
       if (counts.every(Number.isFinite) && sum(counts) <= limit) {
         // Allow partially filled forms and small custom mixes as well.
@@ -567,7 +596,7 @@
       taps: best.moves.length - best.halves, halves: best.halves, allowHalf };
   }
 
-  const api = { recommend, readAmounts, resolveBowl, formatAmount, mixer };
+  const api = { recommend, readAmounts, resolveBowl, formatAmount, mixer, addDrop, addBlockReason };
   if (node) module.exports = api;
   else window.Adjust = api;
 })();

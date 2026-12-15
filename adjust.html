@@ -7,12 +7,12 @@
   <title>继续调色 · Colormatching</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="adjust.css">
-  <script defer src="match.user.js"></script>
-  <script defer src="recipe.js"></script>
+  <script defer src="match.user.js" data-solver></script>
+  <script defer src="recipe.js" data-solver></script>
   <script defer src="hex-input.js"></script>
   <script defer src="page-utils.js"></script>
-  <script defer src="mix-bounds.js"></script>
-  <script defer src="adjust.js"></script>
+  <script defer src="mix-bounds.js" data-solver></script>
+  <script defer src="adjust.js" data-solver></script>
   <script defer src="adjust-page.js"></script>
 </head>
 <body>
@@ -63,7 +63,7 @@
             <span>当前颜料份数</span>
             <span id="capacity" aria-live="polite" aria-atomic="true"><strong id="total">0</strong> / 10 份</span>
           </legend>
-          <p id="amount-tip">照填罐上数字，×0 填 0，没用过的留空。</p>
+          <p id="amount-tip">点色块加 1 份。×0 填 0，没用过的留空。</p>
           <div class="paints" id="amounts"></div>
           <p id="amount-info" role="status" hidden></p>
           <p id="amount-error" role="alert" hidden></p>
@@ -75,10 +75,9 @@
             <button type="button" class="plain" id="reset">清空份数</button>
           </div>
         </div>
-        <button type="submit" id="generate">计算调整步骤 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
       </form>
 
-      <section class="card result" aria-labelledby="result-heading">
+      <section class="card result" id="result" aria-labelledby="result-heading">
         <div class="comparison" id="comparison" aria-label="颜色对比" role="group">
           <div class="color" id="before"><span>当前色</span><strong>空盘</strong></div>
           <div class="color" id="after" hidden><span>调整后</span><strong></strong></div>
@@ -89,7 +88,7 @@
           <span id="improvement"></span>
         </div>
         <div class="result-head">
-          <h2 id="result-heading" tabindex="-1">调整步骤</h2>
+          <h2 id="result-heading">调整步骤</h2>
           <button type="button" class="plain" id="copy-plan" hidden>
             <svg class="icon" aria-hidden="true"><use href="#copy"/></svg>复制步骤
           </button>
@@ -106,7 +105,7 @@
             </g>
           </svg>
           <h3 id="prompt">这盘颜料还差几滴？</h3>
-          <p>填好目标色和已有份数，计算还要加什么颜色、什么时候倒半。</p>
+          <p>输入目标色，步骤会随份数自动更新。</p>
         </div>
         <p id="note" hidden></p>
         <ol id="steps" hidden></ol>

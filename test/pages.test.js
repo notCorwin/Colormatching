@@ -40,6 +40,21 @@ test('both publishing modes bundle every dependency and keep their own relative 
   }
 });
 
+test('both adjustment builds contain a self-contained calculator that runs without the DOM', () => {
+  for (const html of [read(12, 'adjust.html'), read('portable', 'Colormatching-Adjust.html')]) {
+    assert.doesNotMatch(html, /<button[^>]*type="submit"/);
+    const scripts = [...html.matchAll(/<script data-solver>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+    const worker = vm.createContext({ location: { hostname: '' } });
+    vm.runInContext('self = globalThis; self.window = self;\n' + scripts.join('\n'), worker);
+    const values = ['', '0.5', '0.5', '', '0.5', '', '', '', ''];
+    const { remainder } = worker.Adjust.addDrop(values, worker.Recipes.palettes.all, 7);
+    values[7] = structuredClone(remainder);
+    const result = worker.Adjust.recommend('DEB1AC', values, 'all', true, 'infer');
+    assert.equal(result.taps, 3);
+    assert.equal(result.projected.min, 100);
+  }
+});
+
 // Exercise the updater as shipped, with independent manifest and HTML
 // responses so that we can model a CDN serving different releases.
 function browser({

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readAmounts, resolveBowl, formatAmount, recommend } = require('../adjust.js');
+const { readAmounts, resolveBowl, formatAmount, recommend, addDrop, addBlockReason } = require('../adjust.js');
 const { palettes } = require('../recipe.js');
 const { lab, score, distance, toHex } = require('../match.user.js');
 
@@ -158,6 +158,69 @@ test('out-of-palette HEX gives an estimate for the supplied colour', () => {
 
 const visible = n => n ? String(Math.round(n * 100) / 100) : '';
 const trio = amount => [0, amount, amount, 0, amount, 0, 0, 0, 0];
+
+function tap(values, slot) {
+  const { text, remainder } = addDrop(values, palettes.all, slot);
+  return values.with(slot, remainder ?? text);
+}
+
+test('taps from an empty bowl are exact across all nine jars and stop at ten', () => {
+  let fields = Array(9).fill('');
+  for (let n = 1; n <= 10; n++) {
+    const slot = (n - 1) % 9;
+    fields = tap(Object.freeze(fields), slot);
+    const bowl = resolveBowl(structuredClone(fields), palettes.all, 'infer');
+    assert.equal(bowl.minTotal, n);
+    assert.equal(bowl.maxTotal, n);
+    assert.equal(bowl.counts[slot], n === 10 ? 2 : 1);
+    assert.equal(!!addBlockReason(bowl), n === 10);
+  }
+  for (let i = 0; i < 9; i++) assert.throws(() => tap(fields, i), /剩余容量/);
+  const half = resolveBowl(fields, palettes.all, 'infer', 1);
+  const refill = resolveBowl(tap(half.remainders, 1), palettes.all, 'infer');
+  assert.equal(refill.minTotal, 6);
+  assert.equal(refill.maxTotal, 6);
+  assert.equal(refill.counts[1], 1.5);
+});
+
+test('a tap validates all fields, the shared volume and the game tolerance before changing a jar', () => {
+  const withJar = v => empty().with(3, v);
+  assert.throws(() => tap(withJar('1/0'), 2), e => e.slot === 3);
+  assert.throws(() => tap(withJar('10').with(1, '1'), 2), /总量/);
+  assert.throws(() => tap(Array(9).fill('.88'), 1), /核对/);
+  assert.throws(() => tap(withJar('9.002'), 3), /剩余容量/);
+  assert.throws(() => tap(withJar('9'), 3), /取整误差/);
+  assert.throws(() => tap(withJar('8.5').with(4, '.5'), 8), /取整误差/);
+  assert.equal(addDrop(withJar('9.000'), palettes.all, 3).text, '10');
+  assert.equal(addDrop(withJar('9.001'), palettes.all, 3).text, '10.001');
+  assert.equal(addDrop(withJar('8.99'), palettes.all, 3).text, '9.99');
+});
+
+test('adding one preserves exact fractions, badge rounding and uncertainty across manual cuts', () => {
+  for (const [before, after] of [['', '1'], ['1/8', '1.125'], ['２／３', '5/3'],
+    ['.140', '1.140'], ['0.13', '1.13'], ['０，１４', '1.14'], ['×0.5', '1.5']]) {
+    assert.equal(addDrop(empty().with(0, before), palettes.all, 0).text, after);
+  }
+  const shown = trio('.13');
+  const advanced = resolveBowl(tap(shown, 1), palettes.all, 'infer');
+  assert.equal(advanced.counts[1], 1.125);
+  assert.equal(advanced.low[1], 1.125);
+  assert.equal(advanced.high[1], 1.135);
+  const half = resolveBowl(shown, palettes.all, 'infer', 1);
+  const plus = structuredClone(tap(half.remainders, 1));
+  const after = resolveBowl(plus, palettes.all, 'infer');
+  assert.deepEqual(after.low, half.low.with(1, half.low[1] + 1));
+  assert.deepEqual(after.high, half.high.with(1, half.high[1] + 1));
+  const trace = resolveBowl(tap(empty().with(0, '×0').with(1, '1/2'), 0), palettes.all, 'infer');
+  assert.equal(trace.low[0], 1);
+  assert.equal(trace.high[0], 1.005);
+  const plan = recommend('DEB1AC', plus, 'all', true, 'infer');
+  for (const amount of [1 / 8, 17 / 128]) {
+    const real = trio(amount / 2).with(1, 1 + amount / 2);
+    const [points] = simulate(plan, real, [pink]).scores;
+    assert.ok(points >= plan.projected.min && points <= plan.projected.max);
+  }
+});
 
 // Start from an empty bowl, add the listed whole drops, stir and pour
 // after each stage. This is independent of the planner's reverse search.
