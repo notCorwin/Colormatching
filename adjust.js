@@ -91,6 +91,57 @@
     return Array.from({ length: end - first }, (_, i) => (first + i) / scale);
   }
 
+  // Each jar has at most one candidate through six cuts and at most
+  // two at seven. The jars share the same cuts AND the same capacity.
+  function possibleBowls(entries, cuts) {
+    const scale = 2 ** cuts;
+    const options = entries.map(e => gridValues(e, scale));
+    const rows = [];
+    const row = empty();
+    function visit(i, total) {
+      if (total > limit) return;
+      if (i === row.length) {
+        if (schedule(row.map(x => x * scale), cuts, 0)) rows.push(row.slice());
+        return;
+      }
+      for (const n of options[i]) {
+        row[i] = n;
+        visit(i + 1, total + n);
+      }
+    }
+    if (options.every(o => o.length)) visit(0, 0);
+    return rows;
+  }
+
+  function inferHistory(entries, low, high) {
+    // A nonempty game bowl is above 0.3 after the last legal cut. A
+    // partial form or a custom exact fraction need not have a game history.
+    if (sum(high) <= 0.3 || entries.some(e => e instanceof Remainder ||
+        (e.exact && !Number.isInteger(e.value * 128)))) return {};
+    // At scale 2^j, drops added during the last j stages are integers.
+    // The fractional parts all came from a single cut of at most 10.001.
+    // This test also rules out some impossible inputs at arbitrary depth.
+    let maxTotal = Math.min(sum(high), limit);
+    for (let scale = 1; scale <= 64; scale *= 2) {
+      const whole = high.map(n => Math.floor(n * scale));
+      const fractions = low.map((n, i) => {
+        return Math.floor(n * scale) === whole[i] ? n * scale - whole[i] : 0;
+      });
+      if (sum(fractions) > limit / 2 + 1e-12) return { incompatible: true };
+      maxTotal = Math.min(maxTotal, (sum(whole) + limit / 2) / scale);
+    }
+    // Typing 0 for a visible ×0 is different from leaving a jar blank.
+    if (entries.some(e => !e.exact && !e.value)) return { minimumHalves: 8, maxTotal };
+    for (let k = 0; k <= 7; k++) {
+      const rows = possibleBowls(entries, k);
+      if (rows.length === 1) return { minimumHalves: k, counts: rows[0], maxTotal };
+      if (rows.length) return { minimumHalves: k, candidatesAtMinimum: rows.length, maxTotal };
+    }
+    // No 0–7 cut solution. This is only a lower bound, not a claim that
+    // eight cuts suffice. Longer histories are included in the bounds.
+    return { minimumHalves: 8, maxTotal };
+  }
+
   function resolveBowl(values, palette, mode = 'auto', halvings = 0) {
     // Resolve the original game display only once. Re-reading the halved
     // numbers as fresh badges would round them again or lose uncertainty.
@@ -98,7 +149,7 @@
       const start = resolveBowl(values, palette, mode);
       const factor = 2 ** halvings;
       const scale = row => row.map(n => n / factor);
-      start.entered = scale(start.entered);
+      start.entered = scale(start.source === 'infer' ? start.counts : start.entered);
       start.counts = scale(start.counts);
       start.minTotal /= factor;
       start.maxTotal /= factor;
@@ -134,22 +185,8 @@
     // With seven pours there are at most two possibilities per jar.
     // Eliminate combinations that cannot be made from an empty bowl.
     if (mode === 'seven') {
-      const options = entries.map(e => gridValues(e, 128));
-      const rows = [];
-      const row = empty();
-      function visit(i, total) {
-        if (total > limit) return;
-        if (i === 9) {
-          if (schedule(row.map(x => x * 128), 7, 0)) rows.push(row.slice());
-          return;
-        }
-        for (const n of options[i]) {
-          row[i] = n;
-          visit(i + 1, total + n);
-        }
-      }
-      visit(0, 0);
-      if (!rows.length) throw new Error('这些份数与倒半 7 次不符，请核对输入或选择「更多次或不确定」。');
+      const rows = possibleBowls(entries, 7);
+      if (!rows.length) throw new Error('这些份数与倒半 7 次不符，请核对输入或选择「自动判断」。');
       if (rows.length === 1) return single(rows[0], 'seven');
       const totals = rows.map(sum);
       return { entered, counts: rows[0], source: 'seven', rows,
@@ -163,11 +200,16 @@
     checkCapacity(minTotal, entered);
     const high = entries.map((e, i) => e.exact ? e.value :
       Math.min(e.high ?? (2 * e.cents + 1) / 200, low[i] + limit - minTotal));
-    const maxTotal = Math.min(sum(high), limit);
+    const history = mode === 'infer' ? inferHistory(entries, low, high) : {};
+    const maxTotal = history.maxTotal ?? Math.min(sum(high), limit);
     // A representative colour for the preview. Scoring uses the full range.
-    const ratio = displayed > limit ? (limit - minTotal) / (displayed - minTotal) : 1;
+    const ratio = displayed > maxTotal ? (maxTotal - minTotal) / (displayed - minTotal) : 1;
     const counts = ratio === 1 ? entered : entered.map((n, i) => low[i] + (n - low[i]) * ratio);
-    return { entered, counts, source: 'range', low, high, minTotal, maxTotal };
+    const range = { entered, counts, source: 'range', low, high, minTotal, maxTotal };
+    // The shortest feasible explanation gives a useful preview, never
+    // an upper bound on the history. Score against the full intervals.
+    if (mode === 'infer') return { ...range, source: 'infer', ...history };
+    return range;
   }
 
   function readAmounts(values, palette, mode) {
@@ -347,12 +389,41 @@
       for (const t of targets) worst = Math.max(worst, distance(color, t));
       return worst;
     }
+
+    // A single interval can overestimate the error enough to discard a
+    // simple add-only recipe. Prove 100% on smaller boxes before asking
+    // for extra pours. If the proof budget runs out, keep the wider bound.
+    function certifyPerfect(low, high, box) {
+      let remaining = 512;
+      function visit(lo, hi, { near, far }) {
+        if (score(far) === 100) return far;
+        if (score(near) < 100 || --remaining < 0) return Infinity;
+        let i = 0;
+        for (let j = 1; j < 9; j++) if (hi[j] - lo[j] > hi[i] - lo[i]) i = j;
+        const mid = (lo[i] + hi[i]) / 2;
+        if (mid === lo[i] || mid === hi[i]) return Infinity;
+        const left = hi.slice(), right = lo.slice();
+        left[i] = right[i] = mid;
+        const a = visit(lo, left, distanceBounds(paints, lo, left, targets));
+        if (!Number.isFinite(a)) return Infinity;
+        return Math.max(a, visit(right, hi, distanceBounds(paints, right, hi, targets)));
+      }
+      return Math.min(box.far, visit(low, high, box));
+    }
+
     // All possible starts receive the same additions. Only the old paint
     // differs, and that difference shrinks by 1/2 with each new pour.
     function bounds(amounts, halves) {
       const factor = 2 ** halves;
       const replay = row => row.map((n, i) => amounts[i] + (n - counts[i]) / factor);
-      if (start.low) return distanceBounds(paints, replay(start.low), replay(start.high), targets);
+      if (start.low) {
+        const low = replay(start.low), high = replay(start.high);
+        const box = distanceBounds(paints, low, high, targets);
+        if (!halves && ceiling === 100 && score(box.far) < 100 && score(delta(mix(amounts))) === 100) {
+          box.far = certifyPerfect(low, high, box);
+        }
+        return box;
+      }
       let near = Infinity, far = 0;
       for (const row of start.rows ?? [counts]) {
         const color = lab(mix(row === counts ? amounts : replay(row)));

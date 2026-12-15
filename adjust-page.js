@@ -50,7 +50,7 @@
   const fields = () => jars.map(jar => jar.remainder ?? jar.input.value);
   function endHalving(edited) {
     // Adding paint after a seventh pour and a manual cut is a deeper history.
-    if (edited && halvings && amountMode.value === 'seven') amountMode.value = 'range';
+    if (edited && halvings && amountMode.value === 'seven') amountMode.value = 'infer';
     for (const jar of jars) {
       if (!edited || jar.input === edited) jar.remainder = null;
     }
@@ -89,24 +89,36 @@
       return start.counts.some((n, i) => n !== start.entered[i]) ? '已按还原后的份数减半。' : '';
     }
     if (start.rows) return '倒半 7 次后有 ' + start.rows.length + ' 组可能的份数，按最低匹配度选方案。';
-    if (start.low) {
+    if (start.incompatible) return '这些份数无法从空盘调出，请核对各罐。暂按取整范围估算。';
+    if (start.minimumHalves === 0) return '不倒半也能得到这组份数。计算时已考虑可能的取整误差。';
+    if (start.minimumHalves === 8) return '若已填全，至少倒半 8 次。已按取整范围计算。';
+    if (start.candidatesAtMinimum) {
+      return '至少倒半 7 次。仅按 7 次就有 ' + start.candidatesAtMinimum + ' 组可能的份数，已按取整范围计算。';
+    }
+    if (start.low && start.minimumHalves == null) {
       const reason = amountMode.value === 'auto' ? '无法按 0–6 次倒半还原。' : '';
       return reason + '按游戏的取整范围计算，颜色预览为估计值。';
     }
     const groups = new Map();
     start.counts.forEach((value, i) => {
       if (value === start.entered[i]) return;
-      const change = start.entered[i] + ' → ' + value;
+      const change = start.entered[i] + ' → ' + formatAmount(value);
       if (!groups.has(change)) groups.set(change, []);
       groups.get(change).push(palette.names[i]);
     });
-    return Array.from(groups, ([change, names]) => names.join('、') + ' ' + change + ' 份').join('。');
+    const changes = Array.from(groups, ([change, names]) => names.join('、') + ' ' + change + ' 份').join('。');
+    if (start.minimumHalves) {
+      return '至少倒半 ' + start.minimumHalves + ' 次，可能更多。' +
+        (groups.size > 2 ? '预览按最少次数估算。' : changes ? '预览按最少次数估算，' + changes + '。' : '') +
+        '计算时已考虑取整误差。';
+    }
+    return changes;
   }
 
   function previewBowl(submit = false) {
     const palette = palettes[mode()];
-    $('amount-tip').textContent = amountMode.value === 'range'
-      ? '罐上显示 ×0 时填 0，没用过的颜色留空。'
+    $('amount-tip').textContent = amountMode.value === 'infer'
+      ? '照填各罐显示的份数，显示 ×0 时填 0，没用过的留空。'
       : amountMode.value === 'exact' ? '按原值计算，支持小数和分数，留空算 0。'
       : '照填游戏显示的数字，也可填 1/8。留空算 0。';
     $('amount-error').hidden = true;
@@ -129,7 +141,7 @@
       const rgb = mixer(palette)(start.counts);
       paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
       $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
-        '约 ' + decimal.format(Math.round(sum(start.counts) * 100) / 100);
+        '约 ' + decimal.format(Math.round(sum(start.counts) * 1000) / 1000);
       const info = inference(start, palette);
       $('amount-info').textContent = info;
       $('amount-info').hidden = !info;
@@ -349,7 +361,7 @@
     if (previewBowl() && recalculate) calculate(false);
   };
   $('recheck').onclick = () => {
-    amountMode.value = 'range';
+    amountMode.value = 'infer';
     calculate();
   };
   $('allow-half').onchange = () => { if (plan) calculate(false); };
@@ -375,7 +387,7 @@
     sample = true;
     target.value = '#DEB1AC';
     form.elements.season.value = 'all';
-    amountMode.value = 'auto';
+    amountMode.value = 'infer';
     jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
     $('allow-half').checked = true;
     update();

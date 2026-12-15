@@ -62,16 +62,16 @@
           <legend>当前颜料份数</legend>
           <div class="bowl-head">
             <div class="amount-mode">
-              <select id="amount-mode" aria-label="按此前倒半次数还原份数" aria-describedby="amount-tip">
-                <option value="auto">自动还原（倒半 0–6 次）</option>
+              <select id="amount-mode" aria-label="份数判断方式" aria-describedby="amount-tip">
+                <option value="infer">自动判断</option>
+                <option value="auto">已倒半 0–6 次</option>
                 <option value="seven">已倒半 7 次</option>
-                <option value="range">更多次或不确定</option>
                 <option value="exact">按输入原值</option>
               </select>
             </div>
             <span id="capacity" aria-live="polite" aria-atomic="true"><strong id="total">0</strong> / 10 份</span>
           </div>
-          <p id="amount-tip">照填游戏显示的数字，也可填 1/8。留空算 0。</p>
+          <p id="amount-tip">照填各罐显示的份数，显示 ×0 时填 0，没用过的留空。</p>
           <div class="paints" id="amounts"></div>
           <p id="amount-info" role="status" hidden></p>
           <p id="amount-error" role="alert" hidden></p>
@@ -118,12 +118,12 @@
         </div>
         <div id="note" hidden>
           <p id="note-text"></p>
-          <button type="button" class="plain" id="recheck" hidden>倒半次数不确定？按范围重算</button>
+          <button type="button" class="plain" id="recheck" hidden>改用自动判断</button>
         </div>
         <ol id="steps" hidden></ol>
       </section>
     </div>
-    <p class="footnote">游戏只显示两位小数。输入分数或至少三位小数可指定精确份数。倒半超过 7 次或记不清次数时，选择「更多次或不确定」。</p>
+    <p class="footnote">游戏最多显示两位小数。自动判断会一起核对九罐份数。知道准确值时，可填分数或至少三位小数，如 1/8 或 0.125。</p>
     <noscript>启用 JavaScript 后即可在本地计算调整步骤。</noscript>
   </main>
 

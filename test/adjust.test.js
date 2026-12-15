@@ -159,6 +159,115 @@ test('out-of-palette HEX gives an estimate for the supplied colour', () => {
 const visible = n => n ? String(Math.round(n * 100) / 100) : '';
 const trio = amount => [0, amount, amount, 0, amount, 0, 0, 0, 0];
 
+// Start from an empty bowl, add the listed whole drops, stir and pour
+// after each stage. This is independent of the planner's reverse search.
+function play(stages) {
+  const counts = empty();
+  for (const stage of stages) {
+    stage.forEach((n, i) => {
+      assert.ok(Number.isInteger(n) && n >= 0);
+      counts[i] += n;
+    });
+    assert.ok(total(counts) > .6 && total(counts) <= 10.001);
+    counts.forEach((n, i) => { counts[i] = n / 2; });
+  }
+  return counts;
+}
+
+test('nine nonzero decimal badges and even the exact total cannot distinguish five from seven cuts', () => {
+  const rest = [0, 0, 1, 1, 1, 1, 1, 1, 1];
+  const five = play([[4, 3], [], [], [], rest]);
+  const seven = play([[1, 3], [], [4, 2], [], [], [], rest]);
+  const shown = ['0.13', '0.09', ...Array(7).fill('0.5')];
+  assert.deepEqual(five.map(visible), shown);
+  assert.deepEqual(seven.map(visible), shown);
+  assert.equal(total(five), total(seven));
+  assert.deepEqual(five.slice(0, 2), [16 / 128, 12 / 128]);
+  assert.deepEqual(seven.slice(0, 2), [17 / 128, 11 / 128]);
+  const p = recommend('DEB1AC', shown, 'all', true, 'infer');
+  assert.equal(p.start.minimumHalves, 5);
+  assert.equal(p.projected.min, 100);
+  for (const real of [five, seven]) {
+    assert.ok(real.every((n, i) => p.start.low[i] <= n && n <= p.start.high[i]));
+    assert.deepEqual(simulate(p, real, [pink]).scores, [100]);
+  }
+});
+
+test('joint inference uses the shared capacity at earlier cuts and detects impossible badges', () => {
+  const infer = values => resolveBowl(values, palettes.all, 'infer');
+  assert.equal(infer(empty().with(0, '.84')).minimumHalves, 5);
+  assert.equal(infer(empty().with(0, '.80')).minimumHalves, 6);
+  // Individually compatible with six cuts, but the six reconstructed
+  // fractions sum to 321/64. That would require pouring from 10.03125.
+  const together = ['.84', '.84', '.84', '.84', '.84', '.80', '', '', ''];
+  const result = infer(together);
+  assert.equal(result.minimumHalves, 7);
+  assert.equal(result.maxTotal, 10.001 / 2);
+  assert.ok(result.candidatesAtMinimum > 1);
+  assert.ok(infer(Array(9).fill('.88')).incompatible);
+  // The last cut alone permits these amounts, the preceding one cannot.
+  assert.ok(infer(Array(9).fill('.44')).incompatible);
+  assert.equal(infer(empty().with(0, '.13')).minimumHalves, undefined);
+  assert.equal(infer(empty().with(0, '.13').with(1, '.38')).minimumHalves, 3);
+  assert.equal(infer(empty().with(0, '.12').with(1, '.5')).minimumHalves, 7);
+  assert.equal(infer(empty().with(0, '1')).minimumHalves, 0);
+  for (const v of ['0', '×0']) {
+    const residual = infer(empty().with(0, v).with(1, '1'));
+    assert.equal(residual.minimumHalves, 8);
+    assert.ok(residual.high[0] >= 1 / 256 && residual.high[2] === 0);
+  }
+});
+
+test('the inferred lower bound and ranges retain legal histories well beyond seven cuts', () => {
+  let seed = 5158619;
+  function pick(n) {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return Math.floor(n * seed / 2 ** 32);
+  }
+  for (let game = 0; game < 40; game++) {
+    const counts = empty();
+    for (let k = 0; k <= 24; k++) {
+      const room = Math.floor(10.001 - total(counts));
+      const drops = Math.max(total(counts) > .6 ? 0 : 1, pick(room + 1));
+      for (let j = 0; j < drops; j++) counts[pick(9)]++;
+      assert.ok(total(counts) > .6 && total(counts) <= 10.001);
+      const bowl = resolveBowl(counts.map(visible), palettes.all, 'infer');
+      assert.ok(bowl.minimumHalves <= k);
+      assert.ok(bowl.minTotal <= total(counts) && total(counts) <= bowl.maxTotal);
+      assert.ok(counts.every((n, i) => bowl.low[i] <= n && n <= bowl.high[i]));
+      counts.forEach((n, i) => { counts[i] = n / 2; });
+    }
+  }
+});
+
+test('automatic scoring keeps simple recipes when safe and covers deeper histories otherwise', () => {
+  for (const n of [.5, .25]) {
+    const p = recommend('DEB1AC', trio(String(n)), 'all', true, 'infer');
+    assert.deepEqual(p.steps, [{ type: 'add', counts: empty().with(7, 8 * n) }]);
+    assert.equal(p.projected.min, 100);
+    for (let mask = 0; mask < 8; mask++) {
+      const real = trio(n);
+      [1, 2, 4].forEach((i, j) => { real[i] += mask & (1 << j) ? .005 : -.005; });
+      assert.deepEqual(simulate(p, real, [pink]).scores, [100]);
+    }
+  }
+  const p = recommend('DEB1AC', trio('.13'), 'all', true, 'infer');
+  assert.equal(p.start.minimumHalves, 3);
+  assert.deepEqual(p.current.counts, trio(.125));
+  assert.equal(p.projected.min, 100);
+  assert.ok(p.taps <= 8 && p.halves <= 1);
+  for (const n of [.125, 17 / 128, 69 / 512]) {
+    assert.deepEqual(simulate(p, trio(n), [pink]).scores, [100]);
+  }
+  const cut = resolveBowl(trio('.13'), palettes.all, 'infer', 1);
+  assert.deepEqual(cut.counts, trio(.0625));
+  const edited = resolveBowl(cut.remainders.with(7, '1/2'), palettes.all, 'infer');
+  assert.deepEqual(edited.counts, cut.counts.with(7, .5));
+  assert.deepEqual(edited.high, cut.high.with(7, .5));
+  assert.equal(edited.minimumHalves, undefined);
+  assert.deepEqual(resolveBowl(trio('0.130'), palettes.all, 'infer').counts, trio(.13));
+});
+
 test('manual halving uses recovered amounts, supports repeated cuts and respects exact input', () => {
   const values = Object.freeze(['', '0.13', '1/8', '0', '０．５', '×1.25', '2', '.75', '1.13']);
   const counts = [0, .125, .125, 0, .5, 1.25, 2, .75, 1.125];
