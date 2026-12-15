@@ -195,3 +195,13 @@ textarea { margin: 20px 5%; width: 90%; border: 1px solid #a2aa9e; border-radius
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important }
 }
+@media (max-width: 420px) {
+  .home-nav { gap: 10px }
+  .home-nav :is(a, button) { font-size: 13px }
+  .home-nav .icon { display: none }
+}
+@media (max-width: 349px) {
+  .home-nav { gap: 8px }
+  .home-nav .game { padding-inline: 4px }
+  .top:has(.home-nav) { flex-wrap: wrap }
+}

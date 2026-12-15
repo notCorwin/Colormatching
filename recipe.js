@@ -31,9 +31,10 @@
   const node = typeof module === 'object' && module.exports;
   const solver = node ? require('./match.user.js') : window.ColorMatching;
 
-  function generate(input, season = 'all') {
+  function parseTarget(input, season = 'all') {
     let target = input.trim();
     let hex;
+    let fixedSeason = false;
     if (target.startsWith('{') || target.startsWith('[')) {
       let data;
       try { data = JSON.parse(target); }
@@ -41,6 +42,7 @@
       if (Array.isArray(data)) target = data;
       else {
         target = data.rgb;
+        fixedSeason = data.season != null;
         season = data.season ?? season;
         hex = data.hex;
       }
@@ -54,13 +56,18 @@
     if (hex !== undefined && (typeof hex !== 'string' || !/^#?[\da-f]{6}$/i.test(hex))) {
       throw new Error('请输入六位色号，如 #5AA17D，或粘贴完整的本题数据。');
     }
-    const palette = palettes[season];
-    const plan = solver.solve(palette.colors, target);
-    if (!plan) throw new Error('这组颜料找不到对应配方。请核对游戏里的季节和色号。');
-    if (hex && hex.replace('#', '').toUpperCase() !== plan.hex.slice(1)) {
+    const color = solver.toHex(solver.targetRGB(target));
+    if (hex && hex.replace('#', '').toUpperCase() !== color.slice(1)) {
       throw new Error('色号与 RGB 不一致，请重新复制本题数据。');
     }
-    return { ...plan, palette, season };
+    return { palette: palettes[season], season, fixedSeason, target, hex: color };
+  }
+
+  function generate(input, season = 'all') {
+    const { palette, season: mode, target } = parseTarget(input, season);
+    const plan = solver.solve(palette.colors, target);
+    if (!plan) throw new Error('这组颜料找不到对应配方。请核对游戏里的季节和色号。');
+    return { ...plan, palette, season: mode };
   }
 
   function amounts(plan, counts) {
@@ -77,7 +84,7 @@
     return lines.join('\n');
   }
 
-  const api = { generate, format, amounts, palettes };
+  const api = { generate, parseTarget, format, amounts, palettes };
   if (!node) {
     window.Recipes = api;
   } else {

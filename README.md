@@ -1,8 +1,20 @@
 # Colormatching 满分配方
 
-[在线查询配方](https://notcorwin.github.io/Colormatching/) · [安装用户脚本](https://notcorwin.github.io/Colormatching/match.user.js)
+[满分配方](https://notcorwin.github.io/Colormatching/) · [继续调色](https://notcorwin.github.io/Colormatching/adjust.html) · [安装用户脚本](https://notcorwin.github.io/Colormatching/match.user.js)
 
 给 [Colormatching 配色挑战](https://colormixing.aoidevlab.workers.dev/match/) 生成可直接照做的配方。支持「全部」和春、夏、秋、冬五套色盘。按当前网站的出题、混色和评分规则，**读取本题的精确 RGB 后，每道题都能找到满分配方**。
+
+## 盘里已经有颜料时
+
+打开独立的[继续调色页面](https://notcorwin.github.io/Colormatching/adjust.html)，或在原配方页点「继续调色」带入当前色盘和目标色。
+
+1. 输入目标色号或粘贴本题数据，核对游戏色盘。
+2. 按游戏里九个罐子的顺序填写**当前份数**。可以填 `0.5`、`1.25`、`0.125` 等小数，未用的颜色留空。页面会实时显示当前色和总量。
+3. 点「计算调整步骤」，按顺序补整滴或搅匀后倒半。每完成一步可以勾选。只想补色时，取消勾选「允许倒掉一半」。
+
+例如，在「全部」色盘中，金色、红色和紫罗兰各有 0.5 份，目标为 `#DEB1AC`。再加 4 滴白色即可，预计匹配度从 60% 提高到 100%。点「填入示例」可直接试用。
+
+游戏里的份数最多显示两位小数。知道原值时请尽量填写原值。程序按输入的份数计算，不会把 0.13 自动改成 0.125。同一色号有多个可能的目标时，页面给出预计匹配度范围，按最低分选择方案。当前色盘没有对应题目时，按输入颜色估算。
 
 ## 在游戏里使用
 
@@ -16,7 +28,7 @@
 
 ## 在线和离线查询
 
-直接打开[在线查询](https://notcorwin.github.io/Colormatching/)即可使用。若要离线使用，将本目录的 HTML、CSS 和 JS 文件放在一起，双击 [index.html](index.html)，无需启动服务器。也可以运行 `node build.js` 生成独立的 `dist/Colormatching.html`，只带走这一个文件。
+直接打开[在线查询](https://notcorwin.github.io/Colormatching/)即可使用。若要离线使用，将本目录的 HTML、CSS 和 JS 文件放在一起，双击 [index.html](index.html) 或 [adjust.html](adjust.html)，无需启动服务器。也可以运行 `node build.js` 生成两个可独立使用的文件 `dist/Colormatching.html` 和 `dist/Colormatching-Adjust.html`。把两个文件放在同一目录即可互相跳转。
 
 选择与游戏相同的色盘，点击「目标色号或本题数据」，输入 `5AA17D` 或 `#5AA17D`，按回车生成配方。也可以粘贴色号或完整题目数据。需要减半的配方可点选第一步或第二步查看各自用量。
 
@@ -56,5 +68,7 @@ node recipe.js '{"season":"all","rgb":[0.8702049853763574,0.6953104526953291,0.6
 ## 验证与维护
 
 在项目目录运行 `node --test`。[覆盖测试](test/coverage.test.js) 独立枚举减半前后的分配，核对每套色盘搜索的 1,317,456 组用量，并逐通道重算五套色盘。[回归测试](test/solver.test.js) 包括原站题目、同色号歧义、减半与撤销。
+
+[继续调色](adjust.js) 会枚举剩余容量内所有只补色的组合。允许倒半时，还会尝试多次倒半和补色，优先提高预计匹配度，同分时优先保留整盘。倒半方案经过容量和份数校验，搜索范围有限，不保证步骤全局最短。[调整测试](test/adjust.test.js) 从原有份数逐步回放，独立重算最终颜色和分数。
 
 如果助手不显示，先确认网址包含 `/match/`，并只在一个标签页打开游戏。网站改版后，请先核对 [match.user.js](match.user.js) 中的题目读取、颜料顺序和评分公式。反馈或提交修复时，请附上色盘、色号、目标 RGB 和预期步骤，不需要提供昵称或完整浏览器存档。

@@ -9,6 +9,7 @@
   <script defer src="match.user.js"></script>
   <script defer src="recipe.js"></script>
   <script defer src="hex-input.js"></script>
+  <script defer src="page-utils.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -30,7 +31,8 @@
       <h1>满分配方</h1>
       <span class="brand-name" translate="no">Colormatching</span>
     </div>
-    <nav aria-label="工具">
+    <nav aria-label="工具" class="home-nav">
+      <a class="plain" id="adjust-link" href="adjust.html">继续调色</a>
       <button class="plain guide-link" type="button">使用指南</button>
       <a class="game" target="_blank" rel="noopener noreferrer" href="https://colormixing.aoidevlab.workers.dev/match/">
         打开游戏 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>

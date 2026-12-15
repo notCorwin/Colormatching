@@ -1,0 +1,115 @@
+.workspace { grid-template-columns: minmax(365px, 47fr) minmax(0, 53fr); align-items: start }
+#entry { padding: 15px 26px 25px }
+#entry > .field-head { margin-bottom: 1px }
+#from-data { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px }
+#palette:disabled label, #palette:disabled input { cursor: default }
+#palette:disabled label:not(:has(:checked)) { color: var(--muted); background: none }
+#bowl { margin-top: 21px }
+.bowl-head, .options, .estimate { display: flex; align-items: center; justify-content: space-between; gap: 6px }
+.bowl-head { color: var(--muted); font-size: 13px; margin-top: 4px }
+#capacity { white-space: nowrap }
+#total { color: var(--accent); font-size: 15px; font-weight: 700 }
+#amount-error, #capacity.invalid, .invalid #total { color: #97331d; font-size: 13px }
+#amount-error { margin-top: 12px }
+.paints { row-gap: 18px; margin: 15px -5px 8px }
+.paint { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 13px; cursor: text }
+.paint:not(.active) .disc { opacity: 1; transform: none }
+.disc { width: min(52%, 44px); margin: 0 0 2px }
+.paint.active .disc { outline-offset: 2px }
+.paint input {
+  width: calc(100% - 10px); height: 44px; padding: 2px; border: 1px solid #cdd3ca; border-radius: 10px;
+  text-align: center; color: var(--ink); font-size: 16px; font-weight: 550; background: #fff;
+}
+.paint input::placeholder { color: #828980; opacity: 1; font-weight: 400 }
+.paint.active input { background: #f2f7f0; border-color: #92b29f }
+.paint input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px #25826520 }
+.paint input[aria-invalid=true] { border-color: #ac4023; background: #fff6f3 }
+.options { margin-top: 4px }
+.options label { cursor: pointer; display: flex; min-height: 44px; align-items: center; gap: 8px; font-size: 14px; font-weight: 550 }
+input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; cursor: pointer }
+#reset { font-size: 13px }
+#generate { margin-top: 8px }
+#generate:disabled { background: #3b695b; cursor: progress }
+
+.result { padding: 12px 12px 24px; min-height: 100%; min-width: 0 }
+.comparison { display: flex; scroll-margin-top: 16px; border-radius: 16px; overflow: hidden }
+.color {
+  flex: 1; min-width: 0; min-height: 166px; padding: 18px; background: #e9ebe4;
+  display: flex; flex-direction: column; justify-content: space-between;
+  font-size: 14px; font-weight: 600; box-shadow: inset 0 0 0 1px #202c270d;
+}
+.color + .color { border-left: 1px solid #ffffffa6 }
+.color strong { font: 550 clamp(24px, 3.2vw, 34px)/1.2 Menlo, Consolas, monospace; letter-spacing: -.06em }
+.comparison:has(#after:not([hidden])) .color { padding-inline: clamp(10px, 1.3vw, 16px) }
+.comparison:has(#after:not([hidden])) strong { font-size: clamp(18px, 2.35vw, 26px) }
+.color.empty { color: #536459; background: repeating-linear-gradient(-45deg,#f0f2ed,#f0f2ed 7px,#ebeee8 7px,#ebeee8 9px) }
+#goal.empty { background: #e7ece2 }
+.empty strong { font: 580 21px/1.5 system-ui, sans-serif; letter-spacing: normal }
+.estimate, .result-head, #summary, #steps, #note { margin-inline: 14px }
+.estimate { border-bottom: 1px solid var(--line); font-size: 14px; padding: 15px 0; color: var(--muted) }
+#improvement { font-size: 17px; font-weight: 570 }
+#improvement strong { color: var(--accent); font-size: 22px; margin-left: 3px }
+.result-head { margin-top: 18px; min-height: 44px }
+.result-head h2 { font-size: 20px }
+#result-heading:focus { outline: 0 }
+#placeholder { max-width: 310px; padding: 32px 18px 90px }
+#placeholder > svg { width: 122px; margin-bottom: 16px }
+#placeholder h3 { color: var(--ink); font-size: 17px; margin-bottom: 6px }
+#steps { border: 0; padding: 0; margin-block: 16px 0; list-style: none; gap: 8px }
+#steps label {
+  padding: 12px; border: 1px solid var(--line); border-radius: 13px; display: flex; gap: 10px;
+  align-items: center; cursor: pointer; font-weight: 570; line-height: 1.65; min-height: 58px;
+}
+#steps label:hover { background: #f7faf5; border-color: #bacdbf }
+.number {
+  width: 26px; height: 26px; border-radius: 50%; font-size: 14px; font-weight: 700;
+  text-align: center; line-height: 26px; flex: 0 0 auto; background: #eaf0e9; color: var(--accent);
+}
+#steps input { margin-left: auto }
+#steps label:has(:checked) { color: var(--muted); background: #f2f6f0 }
+#steps label:has(:checked) .number { color: white; background: var(--accent) }
+#steps small { display: block; color: var(--muted); font-size: 13px; font-weight: 400 }
+.add-line, .ingredient { display: flex; align-items: center; gap: 5px 9px; flex-wrap: wrap }
+.ingredient { white-space: nowrap; gap: 5px }
+.ingredient::before {
+  content: ""; width: 17px; height: 17px; border-radius: 50%; background: var(--paint);
+  box-shadow: inset 0 0 0 1px #19291b26;
+}
+#note { margin-top: 16px; padding: 12px 14px; background: #f3f5ee; border-radius: 12px; color: #485f4f; font-size: 13px; line-height: 1.65 }
+.footnote { padding: 18px 5px 32px; line-height: 1.7; text-align: center }
+@media (max-width: 960px) {
+  #entry { padding: 12px 18px 20px }
+  .estimate, .result-head, #summary, #steps, #note { margin-inline: 8px }
+  .color { min-height: 135px; padding: 14px }
+  #steps label { padding: 9px; gap: 7px }
+}
+@media (max-width: 760px) {
+  #entry { padding: 7px 17px 17px }
+  #bowl { margin-top: 15px }
+  .paints { margin: 12px -4px 0; row-gap: 14px }
+  .paint { gap: 6px }
+  .disc { width: min(53%, 39px) }
+  .paint input { width: calc(100% - 8px) }
+  #generate { margin-top: 4px }
+  .result { padding: 9px 9px 18px }
+  .color { min-height: 112px }
+  .comparison { border-radius: 13px }
+  .comparison:has(#after:not([hidden])) strong { font-size: clamp(16px, 4.9vw, 24px) }
+  .result-head { margin-top: 9px }
+  #placeholder { padding: 5px 10px 15px }
+  #placeholder > svg { display: none }
+  #placeholder h3 { font-size: 16px }
+  .estimate { padding-block: 10px }
+  #improvement { font-size: 15px }
+  #improvement strong { font-size: 18px }
+  .footnote { text-align: left }
+}
+@media (max-width: 385px) {
+  .paint { font-size: 12px }
+  .paint input { padding: 0; width: calc(100% - 5px); letter-spacing: -.05em }
+  #entry { padding-inline: 13px }
+  .comparison:has(#after:not([hidden])) .color { padding-inline: 6px; font-size: 13px }
+  .bowl-head { font-size: 12px }
+  #steps label { font-size: 13px }
+  .estimate { flex-wrap: wrap }
+}

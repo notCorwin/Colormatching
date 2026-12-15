@@ -68,6 +68,15 @@ test('native edits and shortcuts temporarily unlock the field, including no-op e
   assert.equal(input.readOnly, true);
 });
 
+test('scripted focus from another control allows fill while Tab still guards the field', () => {
+  const { input, send } = field();
+  send('focus', { relatedTarget: input.form, sourceCapabilities: null });
+  assert.equal(input.readOnly, false);
+  send('blur');
+  send('focus', { relatedTarget: input.form, sourceCapabilities: { firesTouchEvents: false } });
+  assert.equal(input.readOnly, true);
+});
+
 test('physical fallback respects selection, IME composition, shortcuts and numpad navigation', async () => {
   const { input, send, click } = field();
   await click();

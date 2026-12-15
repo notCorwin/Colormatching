@@ -45,16 +45,20 @@
 
     const score = delta => Math.max(0, Math.round(100 - 0.95 * delta));
 
+    function paintChannels(palette) {
+      if (!Array.isArray(palette) || palette.length !== 9) throw new Error('需要九种颜料。');
+      return palette.map(hex => {
+        const rgb = bytes(hex).map(v => v / 255);
+        return [...rgb, ...rgb.map(v => -Math.log(Math.max(0.02, v)))];
+      });
+    }
+
     // Enumerate final ratios, never permutations of the same paint taps.
     // One unit is half a drop. For u units we need at least ceil(u/2)
     // taps: u%2 before the cut and floor(u/2) after. Reuse the working
     // array. Visitors retaining a result must copy it.
     function enumerate(palette, visit, filter = null, radius = 0, wholeOnly = false) {
-      if (!Array.isArray(palette) || palette.length !== 9) throw new Error('需要九种颜料。');
-      const paints = palette.map(hex => {
-        const rgb = bytes(hex).map(v => v / 255);
-        return [...rgb, ...rgb.map(v => -Math.log(Math.max(0.02, v)))];
-      });
+      const paints = paintChannels(palette);
       const units = Array(9).fill(0);
       const step = wholeOnly ? 2 : 1;
 
@@ -103,12 +107,17 @@
       return { before, after, halve: sum(before) > 0, taps: sum(before) + sum(after) };
     }
 
-    function solve(palette, target) {
-      const precise = Array.isArray(target);
-      if (precise && (target.length !== 3 || !target.every(x => Number.isFinite(x) && x >= 0 && x <= 1))) {
+    function targetRGB(target) {
+      if (!Array.isArray(target)) return bytes(target).map(x => x / 255);
+      if (target.length !== 3 || !target.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) {
         throw new Error('本题 RGB 应为三个 0 到 1 之间的数。');
       }
-      const filter = precise ? target : bytes(target).map(x => x / 255);
+      return target;
+    }
+
+    function findTargets(palette, target) {
+      const precise = Array.isArray(target);
+      const filter = targetRGB(target);
       // Include rounding boundaries conservatively across JS math libraries.
       const radius = (precise ? 0 : 0.5 / 255) + 1e-12;
       const matches = [];
@@ -120,6 +129,11 @@
       // alone still needs the full search, including half-drop targets.
       if (precise) enumerate(palette, collect, filter, radius, true);
       if (!matches.length) enumerate(palette, collect, filter, radius);
+      return { precise, filter, matches };
+    }
+
+    function solve(palette, target) {
+      const { precise, filter, matches } = findTargets(palette, target);
       if (!matches.length) return null;
 
       // A HEX value can stand for several unrounded targets. To certify
@@ -166,7 +180,8 @@
       return { action: first ? 'halve' : 'done' };
     }
 
-    return { ids, solve, split, enumerate, score, lab, distance, toHex, progress };
+    return { ids, solve, split, enumerate, score, lab, distance, toHex, progress,
+      paintChannels, targetRGB, findTargets };
   }
 
   function assist(solver) {

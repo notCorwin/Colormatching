@@ -1,0 +1,287 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const { seasons, swatch, targetHash, readHash, copy } = window.PageUtils;
+  const { palettes, parseTarget, amounts } = window.Recipes;
+  const { readAmounts, mixer, recommend } = window.Adjust;
+  const form = $('entry');
+  const target = $('target');
+  const mode = () => form.elements.season.value;
+  const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 8 });
+  function quantity(n) {
+    const rounded = Math.round(n * 1000) / 1000;
+    return (Math.abs(rounded - n) > 1e-10 ? '约 ' : ' ') + decimal.format(rounded) + ' 份';
+  }
+  const sum = values => values.reduce((a, b) => a + b, 0);
+  const percent = color => (color.min === color.max ? color.min : color.min + '–' + color.max) + '%';
+  let sample = false;
+  let plan;
+  let timer;
+
+  seasons();
+  const jars = palettes.all.names.map((_, i) => {
+    const label = document.createElement('label');
+    const disc = document.createElement('span');
+    const name = document.createElement('span');
+    const input = document.createElement('input');
+    label.className = 'paint';
+    disc.className = 'disc';
+    input.type = 'text';
+    input.inputMode = 'decimal';
+    input.name = 'amount-' + i;
+    input.placeholder = '0';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-describedby', 'amount-error');
+    label.append(disc, name, input);
+    $('amounts').append(label);
+    return { label, name, input };
+  });
+  const fields = () => jars.map(jar => jar.input.value);
+  function showPalette() {
+    const palette = palettes[mode()];
+    jars.forEach(({ label, name, input }, i) => {
+      label.style.setProperty('--paint', palette.colors[i]);
+      name.textContent = palette.names[i];
+      input.setAttribute('aria-label', palette.names[i] + '份数');
+    });
+  }
+
+  function paint(id, hex, fallback) {
+    const tile = $(id);
+    tile.classList.toggle('empty', !hex);
+    swatch(tile, hex);
+    tile.querySelector('strong').textContent = hex || fallback;
+  }
+
+  function previewBowl(submit = false) {
+    const palette = palettes[mode()];
+    $('amount-error').hidden = true;
+    $('amount-error').textContent = '';
+    $('capacity').classList.remove('invalid');
+    for (const { input } of jars) input.removeAttribute('aria-invalid');
+    try {
+      const values = readAmounts(fields(), palette);
+      jars.forEach(({ label }, i) => label.classList.toggle('active', values[i] > 0));
+      const rgb = mixer(palette)(values);
+      paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
+      $('total').textContent = decimal.format(sum(values));
+      return values;
+    } catch (error) {
+      paint('before', null, '待核对');
+      const field = jars[error.slot]?.input;
+      $('total').textContent = error.total ? decimal.format(error.total) : '—';
+      $('capacity').classList.add('invalid');
+      if (!submit && field && /^[.,。，．]$/.test(field.value)) return;
+      $('amount-error').textContent = error.message;
+      $('amount-error').hidden = false;
+      field?.setAttribute('aria-invalid', 'true');
+      if (submit) (field || jars.find(j => j.input.value)?.input || jars[0].input).focus();
+    }
+  }
+
+  function previewTarget(submit = false) {
+    target.removeAttribute('aria-invalid');
+    $('error').hidden = true;
+    $('error').textContent = '';
+    $('clear').hidden = !target.value;
+    $('palette').disabled = false;
+    $('from-data').hidden = true;
+    try {
+      const parsed = parseTarget(target.value, mode());
+      if (parsed.fixedSeason) {
+        form.elements.season.value = parsed.season;
+        $('palette').disabled = true;
+        $('from-data').hidden = false;
+      }
+      paint('goal', parsed.hex);
+      $('home-link').hash = targetHash(parsed);
+      return true;
+    } catch (error) {
+      paint('goal', null, '待输入');
+      $('home-link').hash = '';
+      if (submit) {
+        $('error').textContent = error.message;
+        $('error').hidden = false;
+        target.setAttribute('aria-invalid', 'true');
+        target.focus();
+        target.select();
+      }
+      return false;
+    }
+  }
+
+  function busy(value) {
+    $('generate').disabled = value;
+    $('generate').firstChild.textContent = value ? '正在计算… ' : '计算调整步骤 ';
+    $('entry').setAttribute('aria-busy', value);
+  }
+
+  function resetResult() {
+    clearTimeout(timer);
+    busy(false);
+    plan = null;
+    for (const id of ['after', 'estimate', 'steps', 'copy-plan', 'note']) $(id).hidden = true;
+    $('steps').replaceChildren();
+    $('summary').textContent = '';
+    $('placeholder').hidden = false;
+    document.title = '继续调色 · Colormatching';
+  }
+
+  function update() {
+    resetResult();
+    previewTarget();
+    showPalette();
+    previewBowl();
+  }
+
+  function formatSteps(p) {
+    const lines = [];
+    let volume = p.current?.total ?? 0;
+    for (let i = 0; i < p.steps.length; i++) {
+      const step = p.steps[i];
+      if (step.type === 'add') {
+        volume += sum(step.counts);
+        lines.push({ text: '加入 ' + amounts(p, step.counts), counts: step.counts });
+      } else {
+        let times = 1;
+        while (p.steps[i + 1]?.type === 'halve') { times++; i++; }
+        volume /= 2 ** times;
+        lines.push({ text: '搅匀后点「倒掉一半」' + (times > 1 ? ' ' + times + ' 次' : ''),
+          hint: (times > 1 ? '每次等动画结束再继续。' : '等动画结束。') + '盘中剩余' + quantity(volume) + '。' });
+      }
+    }
+    if (p.projected.min === 100) lines.push({ text: '搅匀后点「完成」。' });
+    else if (lines.length) lines.push({ text: '搅匀后核对颜色，再决定是否完成。' });
+    return lines;
+  }
+
+  function stepRow(step, i) {
+    const item = document.createElement('li');
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    const number = document.createElement('span');
+    number.className = 'number';
+    number.textContent = i + 1;
+    const line = document.createElement('span');
+    if (step.counts) {
+      line.className = 'add-line';
+      line.append('加入');
+      step.counts.forEach((count, j) => {
+        if (!count) return;
+        const chip = document.createElement('span');
+        chip.className = 'ingredient';
+        chip.style.setProperty('--paint', plan.palette.colors[j]);
+        chip.textContent = plan.palette.names[j] + ' ×' + count;
+        line.append(chip);
+      });
+    } else line.textContent = step.text;
+    if (step.hint) {
+      const hint = document.createElement('small');
+      hint.textContent = step.hint;
+      line.append(hint);
+    }
+    label.append(number, line, checkbox);
+    item.append(label);
+    return item;
+  }
+
+  function render(p) {
+    plan = p;
+    document.title = p.hex + ' · 继续调色';
+    $('after').hidden = !p.steps.length;
+    paint('after', p.projected.hex);
+    $('estimate').hidden = false;
+    const improvement = $('improvement');
+    improvement.replaceChildren();
+    if (p.current && p.steps.length) improvement.append(percent(p.current) + ' → ');
+    const result = document.createElement('strong');
+    result.textContent = percent(p.projected);
+    improvement.append(result);
+    let summary;
+    if (p.steps.length) {
+      summary = (p.current ? '再加 ' : '加入 ') + p.taps + ' 滴，' +
+        (p.halves ? '倒半 ' + p.halves + ' 次' : '无需倒半') + '。调好后共' + quantity(p.projected.total) + '。';
+    } else if (p.projected.min === 100) {
+      summary = '已经达到目标，无需再加颜料。';
+    } else if (!p.allowHalf) {
+      summary = '只加整滴无法提高匹配度。可以勾选「允许倒掉一半」再试。';
+    } else {
+      summary = '暂时没有找到匹配度更高的调整方法。';
+    }
+    $('summary').textContent = summary;
+    const notes = [];
+    if (p.custom) notes.push('当前色盘没有对应的游戏题目，已按输入颜色估算。请核对色盘。');
+    if (p.targetCount > 1) notes.push('同一色号有 ' + p.targetCount + ' 个可能的目标，已按最低匹配度选方案。粘贴本题数据可精确计算。');
+    if (p.projected.min === 100 && p.projected.hex !== p.hex) notes.push('游戏按色差评分，色号略有不同也能达到 100%。');
+    if (p.halves && p.direct) notes.push('如果不倒半，最高预计 ' + percent(p.direct) + '。');
+    $('note').textContent = notes.join('');
+    $('note').hidden = !notes.length;
+    const lines = formatSteps(p);
+    $('steps').replaceChildren(...lines.map(stepRow));
+    $('placeholder').hidden = true;
+    $('copy-plan').hidden = $('steps').hidden = !lines.length;
+    $('copy-plan').onclick = () => copy([
+      p.hex + ' · ' + p.palette.label + ' · 预计匹配度 ' + percent(p.projected),
+      '当前份数 ' + (p.current ? amounts(p, p.current.counts) : '空盘'),
+      ...lines.map((s, i) => (i + 1) + '. ' + s.text + (s.hint || '')),
+      ...notes,
+    ].join('\n'), '调整步骤已复制');
+  }
+
+  function calculate(scroll = true) {
+    resetResult();
+    if (!previewTarget(true)) return;
+    const values = previewBowl(true);
+    if (!values) return;
+    busy(true);
+    timer = setTimeout(() => {
+      try {
+        render(recommend(target.value, values, mode(), $('allow-half').checked));
+        if (scroll && matchMedia('(max-width: 760px)').matches) {
+          $('result-heading').focus({ preventScroll: true });
+          $('comparison').scrollIntoView({ block: 'start' });
+        }
+      } catch (error) {
+        $('error').textContent = error.message;
+        $('error').hidden = false;
+      } finally { busy(false); }
+    }, 0);
+  }
+
+  form.onsubmit = event => { event.preventDefault(); calculate(); };
+  target.oninput = () => { sample = false; update(); };
+  bindHexInput(target, () => sample);
+  $('clear').onclick = () => {
+    target.value = '';
+    target.oninput();
+    target.focus();
+  };
+  $('seasons').onchange = update;
+  $('amounts').oninput = () => { resetResult(); previewBowl(); };
+  $('allow-half').onchange = () => { if (plan) calculate(false); };
+  $('reset').onclick = () => {
+    for (const { input } of jars) input.value = '';
+    resetResult();
+    previewBowl();
+  };
+  $('example').onclick = () => {
+    sample = true;
+    target.value = '#DEB1AC';
+    form.elements.season.value = 'all';
+    jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
+    $('allow-half').checked = true;
+    update();
+    calculate();
+  };
+  function restore() {
+    const saved = readHash();
+    sample = false;
+    target.value = saved?.value ?? '';
+    form.elements.season.value = saved?.season ?? 'all';
+    update();
+  }
+  window.addEventListener('hashchange', restore);
+  restore();
+})();

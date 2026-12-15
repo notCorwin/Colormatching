@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f6f5ee">
+  <title>继续调色 · Colormatching</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="adjust.css">
+  <script defer src="match.user.js"></script>
+  <script defer src="recipe.js"></script>
+  <script defer src="hex-input.js"></script>
+  <script defer src="page-utils.js"></script>
+  <script defer src="adjust.js"></script>
+  <script defer src="adjust-page.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+  <header class="container top">
+    <div class="brand">
+      <svg aria-hidden="true" class="logo" viewBox="0 0 44 44">
+        <rect x="4" y="7" width="15" height="34" rx="4" fill="#ed826a"/>
+        <rect x="4" y="7" width="15" height="34" rx="4" transform="rotate(34 12 33)" fill="#f6c657"/>
+        <rect x="4" y="7" width="15" height="34" rx="4" transform="rotate(68 12 33)" fill="#206450"/>
+        <circle cx="12" cy="33" r="2.6" fill="#fff"/>
+      </svg>
+      <h1>继续调色</h1>
+      <span class="brand-name" translate="no">Colormatching</span>
+    </div>
+    <nav aria-label="工具">
+      <a class="plain" id="home-link" href="index.html">满分配方</a>
+      <a class="game" target="_blank" rel="noopener noreferrer" href="https://colormixing.aoidevlab.workers.dev/match/">
+        打开游戏 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+      </a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="workspace">
+      <form class="card" id="entry" novalidate>
+        <div class="field-head">
+          <label for="target">目标色号或本题数据</label>
+          <button type="button" class="plain" id="example">填入示例</button>
+        </div>
+        <div class="input">
+          <input id="target" name="target" type="text" placeholder="例如 #DEB1AC…" autocomplete="off"
+            autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="input-tip error">
+          <button type="button" id="clear" aria-label="清除目标色号" hidden><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+        </div>
+        <span id="input-tip" hidden>电脑上可直接敲色号，按 Esc 恢复普通输入。</span>
+        <p id="error" role="alert" hidden></p>
+        <fieldset id="palette">
+          <legend>游戏色盘 <span id="from-data" hidden>已按题目数据选择</span></legend>
+          <div class="seasons" id="seasons"></div>
+        </fieldset>
+        <fieldset id="bowl" aria-describedby="amount-tip amount-error">
+          <legend>当前颜料份数</legend>
+          <div class="bowl-head">
+            <span id="amount-tip">可填小数，留空按 0 份计算</span>
+            <span id="capacity"><strong id="total">0</strong> / 10 份</span>
+          </div>
+          <div class="paints" id="amounts"></div>
+          <p id="amount-error" role="alert" hidden></p>
+        </fieldset>
+        <div class="options">
+          <label><input type="checkbox" id="allow-half" checked>允许倒掉一半</label>
+          <button type="button" class="plain" id="reset">清空份数</button>
+        </div>
+        <button type="submit" id="generate">计算调整步骤 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+      </form>
+
+      <section class="card result" aria-labelledby="result-heading">
+        <div class="comparison" id="comparison" aria-label="颜色对比" role="group">
+          <div class="color" id="before"><span>当前色</span><strong>空盘</strong></div>
+          <div class="color" id="after" hidden><span>调整后</span><strong></strong></div>
+          <div class="color" id="goal"><span>目标色</span><strong>待输入</strong></div>
+        </div>
+        <div class="estimate" id="estimate" role="status" hidden>
+          <span>预计匹配度</span>
+          <span id="improvement"></span>
+        </div>
+        <div class="result-head">
+          <h2 id="result-heading" tabindex="-1">调整步骤</h2>
+          <button type="button" class="plain" id="copy-plan" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#copy"/></svg>复制步骤
+          </button>
+        </div>
+        <p id="summary" role="status"></p>
+        <div id="placeholder">
+          <svg viewBox="0 0 136 98" aria-hidden="true">
+            <g fill="none" stroke="#507d67" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5">
+              <path d="M20 58h96c-4 22-21 32-48 32S24 80 20 58Z" fill="#e8efe7"/>
+              <path d="M33 69c5 7 12 10 20 12M100 69l-5 5"/>
+              <path d="M66 5s-13 15-13 23a13 13 0 0 0 26 0C79 20 66 5 66 5Z" fill="#f9d275"/>
+              <path d="M60 27q-1 5 4 7"/>
+              <path d="m27 24 5 5m8-14 2 6m61 11h13m-6.5-6.5v13"/>
+            </g>
+          </svg>
+          <h3 id="prompt">这盘颜料还差几滴？</h3>
+          <p>填好目标色和已有份数，计算还要加什么颜色、什么时候倒半。</p>
+        </div>
+        <ol id="steps" hidden></ol>
+        <p id="note" hidden></p>
+      </section>
+    </div>
+    <p class="footnote">游戏中的份数最多显示两位小数。知道准确份数时，请填入 0.125 等原值，预计匹配度会更可靠。</p>
+    <noscript>启用 JavaScript 后即可在本地计算调整步骤。</noscript>
+  </main>
+
+  <dialog id="manual" aria-labelledby="manual-title">
+    <div class="dialog-head">
+      <h2 id="manual-title">请手动复制</h2>
+      <button type="button" class="close" aria-label="关闭复制窗口"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <textarea aria-label="需要复制的内容" rows="8" readonly></textarea>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

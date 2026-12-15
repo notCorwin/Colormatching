@@ -13,9 +13,11 @@ function bindHexInput(input, isSample) {
     input.readOnly = direct && !nativeUntilBlur && !pointer && doc.activeElement === input;
   }
   input.addEventListener('focus', event => {
-    // Tab moves focus from another control. Leave a standalone programmatic
-    // focus editable for tools that fill the field without sending keystrokes.
-    direct = pointer ? pointer.mouse : desktop.matches && !!event.relatedTarget;
+    // Chromium reports null device capabilities for scripted focus, even
+    // when another control was focused. Keep that focus editable for fill.
+    // Browsers without this property still use the Tab/relatedTarget check.
+    direct = pointer ? pointer.mouse :
+      desktop.matches && !!event.relatedTarget && event.sourceCapabilities !== null;
     if (isSample()) {
       input.select();
       if (pointer) pointer.selectedSample = true;

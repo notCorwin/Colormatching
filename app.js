@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const { generate, format, amounts, palettes } = window.Recipes;
+  const { generate, format, amounts, parseTarget } = window.Recipes;
   const { bookmarklet } = window.ColorMatching;
   const form = $('entry');
   const input = $('target');
@@ -10,15 +10,12 @@
   let current;
   let sample = true;
 
-  for (const [value, palette] of Object.entries(palettes)) {
-    const label = document.createElement('label');
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = 'season';
-    radio.value = value;
-    radio.checked = value === 'all';
-    label.append(radio, palette.label);
-    $('seasons').append(label);
+  const { seasons, swatch, targetHash, readHash, copy } = window.PageUtils;
+  seasons();
+
+  function linkAdjustment() {
+    try { $('adjust-link').hash = targetHash(parseTarget(input.value, form.elements.season.value)); }
+    catch { $('adjust-link').hash = ''; }
   }
 
   function paintGrid(counts) {
@@ -103,10 +100,7 @@
     $('source').textContent = sample ? '示例' : plan.precise ? '精确数据' : '色号';
     $('hex').textContent = plan.hex;
     $('target-label').textContent = plan.palette.label + ' · 目标色';
-    $('swatch').style.backgroundColor = plan.hex;
-    const [r, g, b] = plan.hex.slice(1).match(/../g).map(c => parseInt(c, 16) / 255)
-      .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-    $('swatch').style.color = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
+    swatch($('swatch'), plan.hex);
     document.title = plan.hex + ' · 满分配方';
     $('score').hidden = false;
     $('score').classList.toggle('uncertain', !plan.guaranteed);
@@ -128,6 +122,7 @@
 
   function submit(remember = true) {
     resetResult();
+    linkAdjustment();
     try {
       const plan = generate(input.value, form.elements.season.value);
       render(plan);
@@ -146,11 +141,10 @@
   }
 
   function restore() {
-    const parts = location.hash.slice(1).split('/');
-    sample = parts.length !== 2 || !Object.hasOwn(palettes, parts[0]);
-    form.elements.season.value = sample ? 'all' : parts[0];
-    try { input.value = sample ? examples.all : decodeURIComponent(parts[1]); }
-    catch { input.value = parts[1]; }
+    const saved = readHash();
+    sample = !saved;
+    form.elements.season.value = saved?.season ?? 'all';
+    input.value = saved?.value ?? examples.all;
     $('clear').hidden = !input.value;
     submit(false);
   }
@@ -164,7 +158,7 @@
       $('result-heading').scrollIntoView({ block: 'start' });
     }
   };
-  input.oninput = () => { sample = false; resetResult(); $('clear').hidden = !input.value; };
+  input.oninput = () => { sample = false; resetResult(); linkAdjustment(); $('clear').hidden = !input.value; };
   bindHexInput(input, () => sample);
   $('seasons').onchange = () => {
     if (sample) input.value = examples[form.elements.season.value];
@@ -191,30 +185,9 @@
   for (const button of document.querySelectorAll('.guide-link')) {
     button.onclick = () => showGuide(button.dataset.section === 'data');
   }
-  for (const close of document.querySelectorAll('dialog .close')) {
-    close.onclick = () => close.closest('dialog').close();
-  }
   book.href = bookmarklet;
   book.onclick = event => { event.preventDefault(); showGuide(false); };
 
-  let timer;
-  async function copy(value, success) {
-    try {
-      await navigator.clipboard.writeText(value);
-      const toast = $('toast');
-      (guide.open ? guide : document.body).append(toast);
-      toast.textContent = success;
-      clearTimeout(timer);
-      timer = setTimeout(() => { toast.textContent = ''; }, 2600);
-    } catch {
-      const dialog = $('manual');
-      const text = dialog.querySelector('textarea');
-      text.value = value;
-      dialog.showModal();
-      text.focus();
-      text.select();
-    }
-  }
   $('copy-plan').onclick = () => copy(format(current), '配方已复制');
   $('copy-link').onclick = $('guide-copy').onclick = () => copy(bookmarklet, '已复制，请粘贴到新书签的网址栏');
   $('inline-command').textContent = $('command').textContent;
