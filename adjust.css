@@ -5,22 +5,11 @@
 #palette:disabled label, #palette:disabled input { cursor: default }
 #palette:disabled label:not(:has(:checked)) { color: var(--muted); background: none }
 #bowl { margin-top: 21px }
-.bowl-head, .options, .estimate { display: flex; align-items: center; justify-content: space-between; gap: 6px }
-.bowl-head { color: var(--muted); font-size: 13px; margin-top: 5px; flex-wrap: wrap }
-.amount-mode { position: relative; display: inline-flex; align-items: center; color: var(--accent) }
-.amount-mode::after {
-  content: ""; position: absolute; right: 14px; pointer-events: none;
-  width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.8px 1.8px 0; transform: translateY(-2px) rotate(45deg);
-}
-#amount-mode {
-  appearance: none; min-height: 44px; border: 1px solid #d5e1d5; border-radius: 11px;
-  font: inherit; font-weight: 600; background: #f2f7f0; color: inherit; padding: 0 32px 0 10px; cursor: pointer;
-}
-#amount-mode:hover { background: #eaf1e7 }
+#bowl legend, .options, .estimate { display: flex; align-items: center; justify-content: space-between; gap: 6px }
+#bowl legend { width: 100%; flex-wrap: wrap }
 #amount-tip { color: var(--muted); font-size: 13px; margin-top: 6px }
 #amount-info { margin: 12px 0 3px; color: var(--accent); font-size: 13px; line-height: 1.65; text-wrap: pretty }
-#recheck { font-size: 13px; min-height: 44px; margin-bottom: -8px; text-align: left }
-#capacity { white-space: nowrap }
+#capacity { color: var(--muted); font-size: 13px; font-weight: 400; white-space: nowrap }
 #total { color: var(--accent); font-size: 15px; font-weight: 700 }
 #amount-error, #capacity.invalid, .invalid #total { color: #97331d; font-size: 13px }
 #amount-error { margin-top: 12px }
@@ -61,7 +50,7 @@ input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(-
 .color.empty { color: #536459; background: repeating-linear-gradient(-45deg,#f0f2ed,#f0f2ed 7px,#ebeee8 7px,#ebeee8 9px) }
 #goal.empty { background: #e7ece2 }
 .empty strong { font: 580 21px/1.5 system-ui, sans-serif; letter-spacing: normal }
-.estimate, .result-head, #summary, #steps, #note { margin-inline: 14px }
+.estimate, .result-head, #summary, #steps, #note, #shortcut { margin-inline: 14px }
 .estimate { border-bottom: 1px solid var(--line); font-size: 14px; padding: 15px 0; color: var(--muted) }
 #improvement { font-size: 17px; font-weight: 570 }
 #improvement strong { color: var(--accent); font-size: 22px; margin-left: 3px }
@@ -92,10 +81,11 @@ input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(-
   box-shadow: inset 0 0 0 1px #19291b26;
 }
 #note { margin-top: 16px; padding: 12px 14px; background: #f3f5ee; border-radius: 12px; color: #485f4f; font-size: 13px; line-height: 1.65 }
+#shortcut { margin-top: 14px; color: var(--accent); font-size: 13px; line-height: 1.65; text-wrap: pretty }
 .footnote { padding: 18px 5px 32px; line-height: 1.7; text-align: center }
 @media (max-width: 960px) {
   #entry { padding: 12px 18px 20px }
-  .estimate, .result-head, #summary, #steps, #note { margin-inline: 8px }
+  .estimate, .result-head, #summary, #steps, #note, #shortcut { margin-inline: 8px }
   .color { min-height: 135px; padding: 14px }
   #steps label { padding: 9px; gap: 7px }
 }
@@ -125,7 +115,6 @@ input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(-
   .paint input { padding: 0; width: calc(100% - 5px); letter-spacing: -.05em }
   #entry { padding-inline: 13px }
   .comparison:has(#after:not([hidden])) .color { padding-inline: 6px; font-size: 13px }
-  .bowl-head { font-size: 12px }
   #steps label { font-size: 13px }
   .estimate { flex-wrap: wrap }
 }

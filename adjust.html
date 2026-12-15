@@ -59,19 +59,11 @@
           <div class="seasons" id="seasons"></div>
         </fieldset>
         <fieldset id="bowl" aria-describedby="amount-tip amount-info amount-error">
-          <legend>当前颜料份数</legend>
-          <div class="bowl-head">
-            <div class="amount-mode">
-              <select id="amount-mode" aria-label="份数判断方式" aria-describedby="amount-tip">
-                <option value="infer">自动判断</option>
-                <option value="auto">已倒半 0–6 次</option>
-                <option value="seven">已倒半 7 次</option>
-                <option value="exact">按输入原值</option>
-              </select>
-            </div>
+          <legend>
+            <span>当前颜料份数</span>
             <span id="capacity" aria-live="polite" aria-atomic="true"><strong id="total">0</strong> / 10 份</span>
-          </div>
-          <p id="amount-tip">照填各罐显示的份数，显示 ×0 时填 0，没用过的留空。</p>
+          </legend>
+          <p id="amount-tip">照填罐上数字，×0 填 0，没用过的留空。</p>
           <div class="paints" id="amounts"></div>
           <p id="amount-info" role="status" hidden></p>
           <p id="amount-error" role="alert" hidden></p>
@@ -116,14 +108,12 @@
           <h3 id="prompt">这盘颜料还差几滴？</h3>
           <p>填好目标色和已有份数，计算还要加什么颜色、什么时候倒半。</p>
         </div>
-        <div id="note" hidden>
-          <p id="note-text"></p>
-          <button type="button" class="plain" id="recheck" hidden>改用自动判断</button>
-        </div>
+        <p id="note" hidden></p>
         <ol id="steps" hidden></ol>
+        <p id="shortcut" hidden></p>
       </section>
     </div>
-    <p class="footnote">游戏最多显示两位小数。自动判断会一起核对九罐份数。知道准确值时，可填分数或至少三位小数，如 1/8 或 0.125。</p>
+    <p class="footnote">自动核对九罐份数和取整误差。知道准确值时，填分数或至少三位小数，如 1/8、0.125 或 0.130。</p>
     <noscript>启用 JavaScript 后即可在本地计算调整步骤。</noscript>
   </main>
 

@@ -6,7 +6,6 @@
   const { resolveBowl, formatAmount, mixer, recommend } = window.Adjust;
   const form = $('entry');
   const target = $('target');
-  const amountMode = $('amount-mode');
   const mode = () => form.elements.season.value;
   const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 8 });
   function quantity(n) {
@@ -49,8 +48,6 @@
   });
   const fields = () => jars.map(jar => jar.remainder ?? jar.input.value);
   function endHalving(edited) {
-    // Adding paint after a seventh pour and a manual cut is a deeper history.
-    if (edited && halvings && amountMode.value === 'seven') amountMode.value = 'infer';
     for (const jar of jars) {
       if (!edited || jar.input === edited) jar.remainder = null;
     }
@@ -61,7 +58,7 @@
   function writeAmounts(amounts, remainders) {
     jars.forEach((jar, i) => {
       if (!jar.input.value.trim()) return;
-      jar.input.value = formatAmount(amounts[i], amountMode.value);
+      jar.input.value = formatAmount(amounts[i]);
       jar.remainder = remainders?.[i];
     });
   }
@@ -83,22 +80,15 @@
   }
 
   function inference(start, palette) {
-    if (halvings) {
-      if (start.rows) return '减半后仍有 ' + start.rows.length + ' 组可能的份数，按最低匹配度选方案。';
-      if (start.low) return '已将份数和取整误差一起减半，颜色预览为估计值。';
-      return start.counts.some((n, i) => n !== start.entered[i]) ? '已按还原后的份数减半。' : '';
-    }
-    if (start.rows) return '倒半 7 次后有 ' + start.rows.length + ' 组可能的份数，按最低匹配度选方案。';
+    if (!start.low) return '';
+    if (halvings) return '已将份数和取整误差一起减半，颜色预览为估计值。';
     if (start.incompatible) return '这些份数无法从空盘调出，请核对各罐。暂按取整范围估算。';
     if (start.minimumHalves === 0) return '不倒半也能得到这组份数。计算时已考虑可能的取整误差。';
     if (start.minimumHalves === 8) return '若已填全，至少倒半 8 次。已按取整范围计算。';
     if (start.candidatesAtMinimum) {
       return '至少倒半 7 次。仅按 7 次就有 ' + start.candidatesAtMinimum + ' 组可能的份数，已按取整范围计算。';
     }
-    if (start.low && start.minimumHalves == null) {
-      const reason = amountMode.value === 'auto' ? '无法按 0–6 次倒半还原。' : '';
-      return reason + '按游戏的取整范围计算，颜色预览为估计值。';
-    }
+    if (start.minimumHalves == null) return '按游戏的取整范围计算，颜色预览为估计值。';
     const groups = new Map();
     start.counts.forEach((value, i) => {
       if (value === start.entered[i]) return;
@@ -107,20 +97,13 @@
       groups.get(change).push(palette.names[i]);
     });
     const changes = Array.from(groups, ([change, names]) => names.join('、') + ' ' + change + ' 份').join('。');
-    if (start.minimumHalves) {
-      return '至少倒半 ' + start.minimumHalves + ' 次，可能更多。' +
-        (groups.size > 2 ? '预览按最少次数估算。' : changes ? '预览按最少次数估算，' + changes + '。' : '') +
-        '计算时已考虑取整误差。';
-    }
-    return changes;
+    return '至少倒半 ' + start.minimumHalves + ' 次，可能更多。' +
+      (groups.size > 2 ? '预览按最少次数估算。' : changes ? '预览按最少次数估算，' + changes + '。' : '') +
+      '计算时已考虑取整误差。';
   }
 
   function previewBowl(submit = false) {
     const palette = palettes[mode()];
-    $('amount-tip').textContent = amountMode.value === 'infer'
-      ? '照填各罐显示的份数，显示 ×0 时填 0，没用过的留空。'
-      : amountMode.value === 'exact' ? '按原值计算，支持小数和分数，留空算 0。'
-      : '照填游戏显示的数字，也可填 1/8。留空算 0。';
     $('amount-error').hidden = true;
     $('amount-error').textContent = '';
     $('amount-info').hidden = true;
@@ -131,7 +114,7 @@
     try {
       // Keep the original strings: 0.13 can be rounded, 0.130 is explicit.
       const values = original ?? fields();
-      const start = resolveBowl(values, palette, amountMode.value, halvings);
+      const start = resolveBowl(values, palette, 'infer', halvings);
       $('halve').disabled = !start.maxTotal;
       if (halvings) writeAmounts(start.remainders ? start.entered : start.counts, start.remainders);
       jars.forEach(({ label, input }, i) => {
@@ -203,10 +186,9 @@
     clearTimeout(timer);
     busy(false);
     plan = null;
-    for (const id of ['after', 'estimate', 'steps', 'copy-plan', 'note']) $(id).hidden = true;
+    for (const id of ['after', 'estimate', 'steps', 'copy-plan', 'note', 'shortcut']) $(id).hidden = true;
     $('steps').replaceChildren();
     $('summary').textContent = '';
-    $('recheck').hidden = true;
     $('placeholder').hidden = false;
     document.title = '继续调色 · Colormatching';
   }
@@ -298,26 +280,22 @@
     }
     $('summary').textContent = summary;
     const notes = [];
-    if (p.longerHistory) {
-      notes.push('按此前倒半 0–6 次还原。');
-      if (!p.longerHistory.feasible) notes.push('若已倒半 7 次以上，实际余量可能使这些步骤无法执行。');
-      else if (p.longerHistory.min < p.projected.min) notes.push('若已倒半 7 次以上，预计 ' + percent(p.longerHistory) + '。');
-      $('recheck').hidden = p.longerHistory.feasible && p.longerHistory.min >= p.projected.min;
-    }
-    if (p.start.rows) notes.push('已核对 ' + p.start.rows.length + ' 组可能的份数，色块展示其中一组。');
     if (p.start.low) notes.push('已考虑每罐显示值的取整误差，匹配度按可能范围保守估计。');
     if (p.custom) notes.push('当前色盘没有对应的游戏题目，已按输入颜色估算。请核对色盘。');
     if (p.targetCount > 1) notes.push('同一色号有 ' + p.targetCount + ' 个可能的目标，已按最低匹配度选方案。粘贴本题数据可以确定目标色。');
     if (p.projected.min === 100 && p.projected.hex !== p.hex) notes.push('游戏按色差评分，色号略有不同也能达到 100%。');
     if (p.halves && p.direct) notes.push('如果不倒半，预计 ' + percent(p.direct) + '。');
-    $('note-text').textContent = notes.join('');
+    $('note').textContent = notes.join('');
     $('note').hidden = !notes.length;
     $('steps').replaceChildren(...lines.map(stepRow));
+    $('shortcut').hidden = !p.shortcut;
+    $('shortcut').textContent = p.shortcut ? '若确认此前倒半不超过 ' + p.shortcut.maxHalves +
+      ' 次，可跳过以上步骤，只加' + amounts(p, p.shortcut.drops) + '，搅匀后完成。' : '';
     $('placeholder').hidden = true;
     $('copy-plan').hidden = $('steps').hidden = !lines.length;
     $('copy-plan').onclick = () => copy([
       p.hex + ' · ' + p.palette.label + ' · 预计匹配度 ' + percent(p.projected),
-      (p.start.rows || p.start.low ? '输入份数 ' + amounts(p, p.start.entered) :
+      (p.start.low ? '输入份数 ' + amounts(p, p.start.entered) :
         '当前份数 ' + (p.current ? amounts(p, p.current.counts) : '空盘')),
       ...lines.map((s, i) => (i + 1) + '. ' + s.text + (s.hint || '')),
       ...notes,
@@ -332,7 +310,7 @@
     busy(true);
     timer = setTimeout(() => {
       try {
-        render(recommend(target.value, values, mode(), $('allow-half').checked, amountMode.value, halvings));
+        render(recommend(target.value, values, mode(), $('allow-half').checked, 'infer', halvings));
         if (scroll && matchMedia('(max-width: 760px)').matches) {
           $('result-heading').focus({ preventScroll: true });
           $('comparison').scrollIntoView({ block: 'start' });
@@ -354,15 +332,8 @@
   };
   $('seasons').onchange = update;
   $('amounts').oninput = event => { endHalving(event.target); resetResult(); previewBowl(); };
-  amountMode.onchange = () => {
-    endHalving();
-    const recalculate = !!plan;
-    resetResult();
-    if (previewBowl() && recalculate) calculate(false);
-  };
-  $('recheck').onclick = () => {
-    amountMode.value = 'infer';
-    calculate();
+  $('steps').onchange = () => {
+    $('shortcut').hidden = !plan?.shortcut || !!$('steps').querySelector(':checked');
   };
   $('allow-half').onchange = () => { if (plan) calculate(false); };
   $('halve').onclick = () => {
@@ -387,7 +358,6 @@
     sample = true;
     target.value = '#DEB1AC';
     form.elements.season.value = 'all';
-    amountMode.value = 'infer';
     jars.forEach(({ input }, i) => { input.value = [1, 2, 4].includes(i) ? '0.5' : ''; });
     $('allow-half').checked = true;
     update();

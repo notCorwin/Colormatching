@@ -186,7 +186,7 @@
     // Eliminate combinations that cannot be made from an empty bowl.
     if (mode === 'seven') {
       const rows = possibleBowls(entries, 7);
-      if (!rows.length) throw new Error('这些份数与倒半 7 次不符，请核对输入或选择「自动判断」。');
+      if (!rows.length) throw new Error('这些份数与倒半 7 次不符，请核对输入。');
       if (rows.length === 1) return single(rows[0], 'seven');
       const totals = rows.map(sum);
       return { entered, counts: rows[0], source: 'seven', rows,
@@ -446,12 +446,18 @@
     // Prefer an equally good no-pour route. Pour animations take longer
     // than taps, so count each pour as three taps for other ties.
     const current = describe(counts);
+    let quickAdd;
     let best = { counts, moves: [], halves: 0, cost: 0, points: current?.min ?? -1,
       delta: delta(current?.rgb) };
     function consider(amounts, moves, halves, d) {
       // The representative bowl is a cheap upper bound on the worst score.
       // Only candidates still in contention need a full uncertainty check.
-      if (score(d) < best.points) return;
+      const previewScore = score(d);
+      if (previewScore < best.points) return;
+      // Remember a direct recipe for the preview without letting it
+      // displace the plan that covers every possible history.
+      if (!halves && !halvings && start.minimumHalves <= 7 && previewScore === 100 &&
+          (!quickAdd || moves.length < quickAdd.length)) quickAdd = moves.slice();
       if (start.rows || start.low) d = bounds(amounts, halves).far;
       const points = score(d);
       const cost = moves.length + 2 * halves;
@@ -543,11 +549,21 @@
       for (let k = 1; k <= 5 && worthTrying(k); k++) refine(k, total, evaluate);
     }
     const steps = stepsFor(best.moves);
+    let shortcut;
+    if (quickAdd && quickAdd.length < best.moves.length) {
+      const drops = stepsFor(quickAdd)[0].counts;
+      // The seven-cut grid includes shorter histories. If one of its
+      // bowls fails, only the unique <=6-cut reconstruction can be used.
+      const seven = resolveBowl(values, palette, 'seven');
+      const safe = (seven.rows ?? [seven.counts]).every(row =>
+        score(delta(mix(row.map((n, i) => n + drops[i])))) === 100);
+      if (safe || start.minimumHalves <= 6) shortcut = { maxHalves: safe ? 7 : 6, drops };
+    }
     const longerHistory = start.source === 'auto' && counts.some((n, i) => n !== start.entered[i])
       ? checkLongerHistory(resolveBowl(values, palette, 'range', halvings), steps, paints, targets) : null;
     return { palette, season: mode, hex, precise, custom: !matches.length,
       targetCount: targets.length, start, current, projected: describe(best.counts, best.halves),
-      direct: describe(direct.counts), steps, longerHistory,
+      direct: describe(direct.counts), steps, longerHistory, shortcut,
       taps: best.moves.length - best.halves, halves: best.halves, allowHalf };
   }
 

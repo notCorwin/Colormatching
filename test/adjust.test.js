@@ -245,6 +245,7 @@ test('automatic scoring keeps simple recipes when safe and covers deeper histori
     const p = recommend('DEB1AC', trio(String(n)), 'all', true, 'infer');
     assert.deepEqual(p.steps, [{ type: 'add', counts: empty().with(7, 8 * n) }]);
     assert.equal(p.projected.min, 100);
+    assert.equal(p.shortcut, undefined);
     for (let mask = 0; mask < 8; mask++) {
       const real = trio(n);
       [1, 2, 4].forEach((i, j) => { real[i] += mask & (1 << j) ? .005 : -.005; });
@@ -255,6 +256,7 @@ test('automatic scoring keeps simple recipes when safe and covers deeper histori
   assert.equal(p.start.minimumHalves, 3);
   assert.deepEqual(p.current.counts, trio(.125));
   assert.equal(p.projected.min, 100);
+  assert.deepEqual(p.shortcut, { maxHalves: 6, drops: empty().with(7, 1) });
   assert.ok(p.taps <= 8 && p.halves <= 1);
   for (const n of [.125, 17 / 128, 69 / 512]) {
     assert.deepEqual(simulate(p, trio(n), [pink]).scores, [100]);
@@ -266,6 +268,20 @@ test('automatic scoring keeps simple recipes when safe and covers deeper histori
   assert.deepEqual(edited.high, cut.high.with(7, .5));
   assert.equal(edited.minimumHalves, undefined);
   assert.deepEqual(resolveBowl(trio('0.130'), palettes.all, 'infer').counts, trio(.13));
+});
+
+test('a conditional shortcut needs a verified history and stays separate from the main recipe', () => {
+  const p = recommend('DEB1AC', trio('.24'), 'all', true, 'infer');
+  assert.equal(p.start.minimumHalves, 7);
+  assert.deepEqual(p.shortcut, { maxHalves: 7, drops: empty().with(7, 2) });
+  const direct = { ...p, steps: [{ type: 'add', counts: p.shortcut.drops }], taps: 2, halves: 0 };
+  assert.deepEqual(simulate(direct, trio(31 / 128), [pink]).scores, [100]);
+  assert.ok(simulate(direct, trio(61 / 256), [pink]).scores[0] < 100);
+  assert.deepEqual(simulate(p, trio(61 / 256), [pink]).scores, [100]);
+  for (const amount of ['1/8', '0.130']) {
+    assert.equal(recommend('DEB1AC', trio(amount), 'all', true, 'infer').shortcut, undefined);
+  }
+  assert.equal(recommend('DEB1AC', trio('.13'), 'all', true, 'infer', 1).shortcut, undefined);
 });
 
 test('manual halving uses recovered amounts, supports repeated cuts and respects exact input', () => {
