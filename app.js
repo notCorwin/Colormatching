@@ -6,14 +6,18 @@
   const form = $('entry');
   const input = $('target');
   const book = $('bookmark-link');
-  const examples = { all: '#5AA17D', spring: '#EB675F', summer: '#AAAB9E', autumn: '#AA542B', winter: '#4359A3' };
+  const examples = { all: '#DEB1AC', spring: '#EB675F', summer: '#AAAB9E', autumn: '#AA542B', winter: '#4359A3' };
   let current;
-  let sample = true;
+  let sample = false;
 
   const { seasons, swatch, targetHash, readHash, copy } = window.PageUtils;
   seasons();
 
   function linkAdjustment() {
+    if (!input.value.trim()) {
+      $('adjust-link').hash = '';
+      return;
+    }
     try { $('adjust-link').hash = targetHash(parseTarget(input.value, form.elements.season.value)); }
     catch { $('adjust-link').hash = ''; }
   }
@@ -79,6 +83,8 @@
 
   function resetResult() {
     current = null;
+    $('clear').hidden = !input.value;
+    linkAdjustment();
     input.removeAttribute('aria-invalid');
     $('error').textContent = '';
     $('error').hidden = $('score').hidden = $('copy-plan').hidden = $('notice').hidden = $('recipe').hidden = true;
@@ -87,8 +93,7 @@
     $('hex').textContent = '—';
     $('target-label').textContent = '目标色';
     $('source').hidden = true;
-    $('swatch').style.backgroundColor = '#e5e9e2';
-    $('swatch').style.color = '#27372c';
+    swatch($('swatch'), null);
     document.title = '满分配方 · Colormatching';
   }
 
@@ -122,7 +127,6 @@
 
   function submit(remember = true) {
     resetResult();
-    linkAdjustment();
     try {
       const plan = generate(input.value, form.elements.season.value);
       render(plan);
@@ -142,11 +146,11 @@
 
   function restore() {
     const saved = readHash();
-    sample = !saved;
+    sample = false;
     form.elements.season.value = saved?.season ?? 'all';
-    input.value = saved?.value ?? examples.all;
-    $('clear').hidden = !input.value;
-    submit(false);
+    input.value = saved?.value ?? '';
+    if (input.value.trim()) submit(false);
+    else resetResult();
   }
 
   window.addEventListener('popstate', restore);
@@ -158,7 +162,7 @@
       $('result-heading').scrollIntoView({ block: 'start' });
     }
   };
-  input.oninput = () => { sample = false; resetResult(); linkAdjustment(); $('clear').hidden = !input.value; };
+  input.oninput = () => { sample = false; resetResult(); };
   bindHexInput(input, () => sample);
   $('seasons').onchange = () => {
     if (sample) input.value = examples[form.elements.season.value];
@@ -171,8 +175,7 @@
   };
   $('example').onclick = () => {
     form.elements.season.value = 'all';
-    input.value = '#DEB1AC';
-    $('clear').hidden = false;
+    input.value = examples.all;
     sample = true;
     submit();
   };

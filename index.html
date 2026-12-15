@@ -46,9 +46,9 @@
         <div class="swatch" id="swatch">
           <div class="swatch-meta">
             <span id="target-label">目标色</span>
-            <span id="source">示例</span>
+            <span id="source" hidden></span>
           </div>
-          <output id="hex" translate="no">#5AA17D</output>
+          <output id="hex" translate="no">—</output>
         </div>
         <div class="fields">
           <div class="field-head">
@@ -56,9 +56,9 @@
             <button type="button" class="plain guide-link" data-section="data">如何获取？</button>
           </div>
           <div class="input">
-            <input id="target" name="target" type="text" value="#5AA17D" placeholder="例如 #5AA17D…" autocomplete="off"
+            <input id="target" name="target" type="text" placeholder="输入六位色号或粘贴本题数据" autocomplete="off"
               autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="input-tip error">
-            <button type="button" id="clear" aria-label="清除输入"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+            <button type="button" id="clear" aria-label="清除输入" hidden><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
           </div>
           <span id="input-tip" hidden>电脑上可直接敲色号，按 Esc 恢复普通输入。</span>
           <p id="error" role="alert" hidden></p>
@@ -92,7 +92,7 @@
           <div class="paints" id="paints" role="list" aria-label="与游戏顺序一致的九种颜料"></div>
           <div id="steps"></div>
         </div>
-        <div id="placeholder" hidden>
+        <div id="placeholder">
           <svg viewBox="0 0 100 65" aria-hidden="true">
             <g fill="none" stroke="currentColor" stroke-width="2.5">
               <circle cx="23" cy="31" r="16"/><circle cx="50" cy="31" r="16"/><circle cx="77" cy="31" r="16"/>
