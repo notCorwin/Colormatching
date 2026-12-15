@@ -34,13 +34,16 @@
   text-align: center; color: var(--ink); font-size: 16px; font-weight: 550; background: #fff;
 }
 .paint input::placeholder { color: #828980; opacity: 1; font-weight: 400 }
+.paint input.compact { padding-inline: 0; letter-spacing: -.075em }
 .paint.active input { background: #f2f7f0; border-color: #92b29f }
 .paint input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px #25826520 }
 .paint input[aria-invalid=true] { border-color: #ac4023; background: #fff6f3 }
-.options { margin-top: 4px }
+.options { margin-top: 4px; flex-wrap: wrap }
 .options label { cursor: pointer; display: flex; min-height: 44px; align-items: center; gap: 8px; font-size: 14px; font-weight: 550 }
 input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; cursor: pointer }
-#reset { font-size: 13px }
+.amount-actions { margin-left: auto; display: flex; gap: 16px }
+.amount-actions button { font-size: 13px }
+#halve:disabled { color: var(--muted); cursor: default; text-decoration: none; font-weight: 400 }
 #generate { margin-top: 8px }
 #generate:disabled { background: #3b695b; cursor: progress }
 

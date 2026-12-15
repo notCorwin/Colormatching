@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
   const { seasons, swatch, targetHash, readHash, copy } = window.PageUtils;
   const { palettes, parseTarget, amounts } = window.Recipes;
-  const { resolveBowl, mixer, recommend } = window.Adjust;
+  const { resolveBowl, formatAmount, mixer, recommend } = window.Adjust;
   const form = $('entry');
   const target = $('target');
   const amountMode = $('amount-mode');
@@ -24,6 +24,9 @@
   let sample = false;
   let plan;
   let timer;
+  let original;
+  let halvings = 0;
+  let overfill;
 
   seasons();
   const jars = palettes.all.names.map((_, i) => {
@@ -44,7 +47,25 @@
     $('amounts').append(label);
     return { label, name, input };
   });
-  const fields = () => jars.map(jar => jar.input.value);
+  const fields = () => jars.map(jar => jar.remainder ?? jar.input.value);
+  function endHalving(edited) {
+    // Adding paint after a seventh pour and a manual cut is a deeper history.
+    if (edited && halvings && amountMode.value === 'seven') amountMode.value = 'range';
+    for (const jar of jars) {
+      if (!edited || jar.input === edited) jar.remainder = null;
+    }
+    original = null;
+    halvings = 0;
+  }
+
+  function writeAmounts(amounts, remainders) {
+    jars.forEach((jar, i) => {
+      if (!jar.input.value.trim()) return;
+      jar.input.value = formatAmount(amounts[i], amountMode.value);
+      jar.remainder = remainders?.[i];
+    });
+  }
+
   function showPalette() {
     const palette = palettes[mode()];
     jars.forEach(({ label, name, input }, i) => {
@@ -62,6 +83,11 @@
   }
 
   function inference(start, palette) {
+    if (halvings) {
+      if (start.rows) return '减半后仍有 ' + start.rows.length + ' 组可能的份数，按最低匹配度选方案。';
+      if (start.low) return '已将份数和取整误差一起减半，颜色预览为估计值。';
+      return start.counts.some((n, i) => n !== start.entered[i]) ? '已按还原后的份数减半。' : '';
+    }
     if (start.rows) return '倒半 7 次后有 ' + start.rows.length + ' 组可能的份数，按最低匹配度选方案。';
     if (start.low) {
       const reason = amountMode.value === 'auto' ? '无法按 0–6 次倒半还原。' : '';
@@ -88,12 +114,18 @@
     $('amount-info').hidden = true;
     $('amount-info').textContent = '';
     $('capacity').classList.remove('invalid');
+    overfill = null;
     for (const { input } of jars) input.removeAttribute('aria-invalid');
     try {
       // Keep the original strings: 0.13 can be rounded, 0.130 is explicit.
-      const values = fields();
-      const start = resolveBowl(values, palette, amountMode.value);
-      jars.forEach(({ label }, i) => label.classList.toggle('active', (start.high ?? start.counts)[i] > 0));
+      const values = original ?? fields();
+      const start = resolveBowl(values, palette, amountMode.value, halvings);
+      $('halve').disabled = !start.maxTotal;
+      if (halvings) writeAmounts(start.remainders ? start.entered : start.counts, start.remainders);
+      jars.forEach(({ label, input }, i) => {
+        input.classList.toggle('compact', input.value.length >= 6);
+        label.classList.toggle('active', (start.high ?? start.counts)[i] > 0);
+      });
       const rgb = mixer(palette)(start.counts);
       paint('before', rgb && ColorMatching.toHex(rgb), '空盘');
       $('total').textContent = start.minTotal === start.maxTotal ? decimal.format(start.minTotal) :
@@ -103,6 +135,9 @@
       $('amount-info').hidden = !info;
       return values;
     } catch (error) {
+      // An overfilled bowl can be fixed by halving valid entries together.
+      overfill = error.entered;
+      $('halve').disabled = !overfill;
       paint('before', null, '待核对');
       const field = jars[error.slot]?.input;
       $('total').textContent = error.total ? decimal.format(error.total) : '—';
@@ -285,7 +320,7 @@
     busy(true);
     timer = setTimeout(() => {
       try {
-        render(recommend(target.value, values, mode(), $('allow-half').checked, amountMode.value));
+        render(recommend(target.value, values, mode(), $('allow-half').checked, amountMode.value, halvings));
         if (scroll && matchMedia('(max-width: 760px)').matches) {
           $('result-heading').focus({ preventScroll: true });
           $('comparison').scrollIntoView({ block: 'start' });
@@ -306,8 +341,9 @@
     target.focus();
   };
   $('seasons').onchange = update;
-  $('amounts').oninput = () => { resetResult(); previewBowl(); };
+  $('amounts').oninput = event => { endHalving(event.target); resetResult(); previewBowl(); };
   amountMode.onchange = () => {
+    endHalving();
     const recalculate = !!plan;
     resetResult();
     if (previewBowl() && recalculate) calculate(false);
@@ -317,12 +353,25 @@
     calculate();
   };
   $('allow-half').onchange = () => { if (plan) calculate(false); };
+  $('halve').onclick = () => {
+    if (overfill) {
+      writeAmounts(overfill.map(n => n / 2));
+      previewBowl();
+      return;
+    }
+    original ??= fields();
+    halvings++;
+    if (plan || $('generate').disabled) calculate(false);
+    else { resetResult(); previewBowl(); }
+  };
   $('reset').onclick = () => {
+    endHalving();
     for (const { input } of jars) input.value = '';
     resetResult();
     previewBowl();
   };
   $('example').onclick = () => {
+    endHalving();
     sample = true;
     target.value = '#DEB1AC';
     form.elements.season.value = 'all';

@@ -13,7 +13,20 @@
   const empty = () => Array(9).fill(0);
   const HALF = -1;
 
+  // After a manual cut, editing one jar must not turn the other jars'
+  // estimates into exact numbers. Keep their bounds for the next edit.
+  class Remainder {
+    constructor(start, i) {
+      const column = start.rows?.map(row => row[i]);
+      this.low = column ? Math.min(...column) : start.low[i];
+      this.high = column ? Math.max(...column) : start.high[i];
+      this.value = Math.max(this.low, Math.min(this.high, start.entered[i]));
+      this.exact = this.low === this.high;
+    }
+  }
+
   function parseAmount(raw, name, i) {
+    if (raw instanceof Remainder) return raw;
     let value = raw;
     let exact = raw === 0;
     let residual = false;
@@ -41,10 +54,30 @@
     return { value, cents, residual, exact: exact || cents / 100 !== value };
   }
 
-  function checkCapacity(total, displayed = total) {
+  // Use plain decimals the input parser can read, even for tiny amounts.
+  // Prefer a shorter fraction only when it reproduces the same number.
+  const editable = new Intl.NumberFormat('en-US', { useGrouping: false, maximumSignificantDigits: 17 });
+  function formatAmount(n, mode = 'auto') {
+    const text = editable.format(n);
+    if (text.length > 6) {
+      for (let d = 2; d <= 1024; d++) {
+        const p = Math.round(n * d);
+        if (p / d === n) {
+          const fraction = p + '/' + d;
+          return fraction.length < text.length ? fraction : text;
+        }
+      }
+    }
+    // Keep an explicit 0.260 / 2 exact after editing a different jar.
+    if (mode !== 'exact' && !Number.isInteger(n * 64) && /^\d+\.\d{1,2}$/.test(text)) return n.toFixed(3);
+    return text;
+  }
+
+  function checkCapacity(total, entered) {
     if (total <= limit) return;
     const error = new Error('总量超过 10 份，请核对各罐的份数。');
-    error.total = displayed;
+    error.total = sum(entered);
+    error.entered = entered;
     throw error;
   }
 
@@ -58,21 +91,39 @@
     return Array.from({ length: end - first }, (_, i) => (first + i) / scale);
   }
 
-  function resolveBowl(values, palette, mode = 'auto') {
+  function resolveBowl(values, palette, mode = 'auto', halvings = 0) {
+    // Resolve the original game display only once. Re-reading the halved
+    // numbers as fresh badges would round them again or lose uncertainty.
+    if (halvings) {
+      const start = resolveBowl(values, palette, mode);
+      const factor = 2 ** halvings;
+      const scale = row => row.map(n => n / factor);
+      start.entered = scale(start.entered);
+      start.counts = scale(start.counts);
+      start.minTotal /= factor;
+      start.maxTotal /= factor;
+      if (start.rows) start.rows = start.rows.map(scale);
+      if (start.low) {
+        start.low = scale(start.low);
+        start.high = scale(start.high);
+      }
+      if (start.rows || start.low) start.remainders = start.counts.map((_, i) => new Remainder(start, i));
+      return start;
+    }
     if (!Array.isArray(values) || values.length !== 9) throw new Error('需要九种颜料的份数。');
     const entries = Array.from(values, (v, i) => parseAmount(v, palette.names[i], i));
     const entered = entries.map(e => e.value);
     const displayed = sum(entered);
     function single(counts, source) {
       const total = sum(counts);
-      checkCapacity(total, displayed);
+      checkCapacity(total, entered);
       return { entered, counts, source, minTotal: total, maxTotal: total };
     }
     if (!displayed || mode === 'exact' || entries.every(e => e.exact)) return single(entered, 'exact');
 
     // At most six pours: the 1/64 grid contains every coarser grid,
     // and each rounding cell contains at most one grid point.
-    if (mode === 'auto') {
+    if (mode === 'auto' && !entries.some(e => e instanceof Remainder)) {
       const counts = entries.map(e => gridValues(e, 64)[0]);
       if (counts.every(Number.isFinite) && sum(counts) <= limit) {
         // Allow partially filled forms and small custom mixes as well.
@@ -107,11 +158,11 @@
 
     // Unknown or deep histories can place arbitrarily many dyadic values
     // in one cell. Enclose the whole cell, including its open upper end.
-    const low = entries.map(e => e.exact ? e.value : Math.max(0, (2 * e.cents - 1) / 200));
+    const low = entries.map(e => e.exact ? e.value : e.low ?? Math.max(0, (2 * e.cents - 1) / 200));
     const minTotal = sum(low);
-    checkCapacity(minTotal, displayed);
+    checkCapacity(minTotal, entered);
     const high = entries.map((e, i) => e.exact ? e.value :
-      Math.min((2 * e.cents + 1) / 200, low[i] + limit - minTotal));
+      Math.min(e.high ?? (2 * e.cents + 1) / 200, low[i] + limit - minTotal));
     const maxTotal = Math.min(sum(high), limit);
     // A representative colour for the preview. Scoring uses the full range.
     const ratio = displayed > limit ? (limit - minTotal) / (displayed - minTotal) : 1;
@@ -269,9 +320,9 @@
     }
   }
 
-  function recommend(input, values, season = 'all', allowHalf = true, amountMode = 'auto') {
+  function recommend(input, values, season = 'all', allowHalf = true, amountMode = 'auto', halvings = 0) {
     const { palette, season: mode, target, hex } = recipes.parseTarget(input, season);
-    const start = resolveBowl(values, palette, amountMode);
+    const start = resolveBowl(values, palette, amountMode, halvings);
     const { counts, maxTotal: total } = start;
     const mix = mixer(palette);
     const paints = solver.paintChannels(palette.colors);
@@ -422,14 +473,14 @@
     }
     const steps = stepsFor(best.moves);
     const longerHistory = start.source === 'auto' && counts.some((n, i) => n !== start.entered[i])
-      ? checkLongerHistory(resolveBowl(values, palette, 'range'), steps, paints, targets) : null;
+      ? checkLongerHistory(resolveBowl(values, palette, 'range', halvings), steps, paints, targets) : null;
     return { palette, season: mode, hex, precise, custom: !matches.length,
       targetCount: targets.length, start, current, projected: describe(best.counts, best.halves),
       direct: describe(direct.counts), steps, longerHistory,
       taps: best.moves.length - best.halves, halves: best.halves, allowHalf };
   }
 
-  const api = { recommend, readAmounts, resolveBowl, mixer };
+  const api = { recommend, readAmounts, resolveBowl, formatAmount, mixer };
   if (node) module.exports = api;
   else window.Adjust = api;
 })();

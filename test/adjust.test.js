@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readAmounts, resolveBowl, recommend } = require('../adjust.js');
+const { readAmounts, resolveBowl, formatAmount, recommend } = require('../adjust.js');
 const { palettes } = require('../recipe.js');
 const { lab, score, distance, toHex } = require('../match.user.js');
 
@@ -158,6 +158,63 @@ test('out-of-palette HEX gives an estimate for the supplied colour', () => {
 
 const visible = n => n ? String(Math.round(n * 100) / 100) : '';
 const trio = amount => [0, amount, amount, 0, amount, 0, 0, 0, 0];
+
+test('manual halving uses recovered amounts, supports repeated cuts and respects exact input', () => {
+  const values = Object.freeze(['', '0.13', '1/8', '0', '０．５', '×1.25', '2', '.75', '1.13']);
+  const counts = [0, .125, .125, 0, .5, 1.25, 2, .75, 1.125];
+  for (const times of [1, 2, 6, 20]) {
+    const bowl = resolveBowl(values, palettes.all, 'auto', times);
+    assert.deepEqual(bowl.counts, counts.map(n => n / 2 ** times));
+    assert.equal(bowl.minTotal, total(counts) / 2 ** times);
+    assert.equal(bowl.maxTotal, bowl.minTotal);
+  }
+  assert.deepEqual(resolveBowl(trio('.13'), palettes.all, 'exact', 1).counts, trio(.065));
+  assert.throws(() => resolveBowl(trio('1/0'), palettes.all, 'auto', 1), e => e.slot === 1);
+});
+
+test('manual halving changes the starting bowl, independently of future pour permission', () => {
+  const p = recommend('DEB1AC', trio('0.5'), 'all', false, 'auto', 1);
+  assert.deepEqual(p.start.counts, trio(.25));
+  assert.equal(p.current.hex, '#A84844');
+  assert.deepEqual(p.steps, [{ type: 'add', counts: empty().with(7, 2) }]);
+  replay(p, trio(.25), [pink]);
+});
+
+test('halved values fit common inputs and remain exact when edited again', () => {
+  assert.equal(formatAmount(.0625), '0.0625');
+  assert.equal(formatAmount(.03125), '1/32');
+  assert.equal(formatAmount(1 / 6), '1/6');
+  assert.equal(formatAmount(.13), '0.130');
+  assert.equal(formatAmount(.13, 'exact'), '0.13');
+  for (const n of [0, .13, 1 / 6, 2 ** -25, ...Array.from({ length: 641 }, (_, i) => i / 128)]) {
+    const text = formatAmount(n);
+    assert.deepEqual(readAmounts(empty().with(0, text), palettes.all), empty().with(0, n), text);
+  }
+});
+
+test('manual halving preserves possible bowls and scales the uncertainty of visible zeros', () => {
+  const shown = trio('.13');
+  const rows = resolveBowl(shown, palettes.all, 'seven').rows;
+  const p = recommend('DEB1AC', shown, 'all', true, 'seven', 1);
+  assert.deepEqual(p.start.rows, rows.map(row => row.map(n => n / 2)));
+  for (const row of p.start.rows) assert.deepEqual(simulate(p, row, [pink]).scores, [100]);
+  const visibleZero = shown.with(0, '×0').with(3, '').with(7, '1/2');
+  const before = resolveBowl(visibleZero, palettes.all, 'range');
+  const after = resolveBowl(visibleZero, palettes.all, 'range', 2);
+  assert.deepEqual(after.low, before.low.map(n => n / 4));
+  assert.deepEqual(after.high, before.high.map(n => n / 4));
+  assert.equal(after.minTotal, before.minTotal / 4);
+  assert.equal(after.maxTotal, before.maxTotal / 4);
+  assert.ok(after.high[0] > 0);
+  assert.equal(after.high[3], 0);
+  const edited = resolveBowl(after.remainders.with(3, '1/4'), palettes.all, 'range');
+  assert.deepEqual(edited.low, after.low.with(3, .25));
+  assert.deepEqual(edited.high, after.high.with(3, .25));
+  const added = resolveBowl(p.start.remainders.with(7, '1'), palettes.all, 'range');
+  for (const row of p.start.rows) {
+    assert.ok(row.every((n, i) => i === 7 || (added.low[i] <= n && n <= added.high[i])));
+  }
+});
 
 test('every displayed 1/64 quantity through ten drops decodes, including half-cent ties', () => {
   for (let units = 0; units <= 640; units++) {

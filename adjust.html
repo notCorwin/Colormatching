@@ -69,7 +69,7 @@
                 <option value="exact">按输入原值</option>
               </select>
             </div>
-            <span id="capacity"><strong id="total">0</strong> / 10 份</span>
+            <span id="capacity" aria-live="polite" aria-atomic="true"><strong id="total">0</strong> / 10 份</span>
           </div>
           <p id="amount-tip">照填游戏显示的数字，也可填 1/8。留空算 0。</p>
           <div class="paints" id="amounts"></div>
@@ -78,7 +78,10 @@
         </fieldset>
         <div class="options">
           <label><input type="checkbox" id="allow-half" checked>允许倒掉一半</label>
-          <button type="button" class="plain" id="reset">清空份数</button>
+          <div class="amount-actions">
+            <button type="button" class="plain" id="halve" aria-controls="amounts" disabled>全部减半</button>
+            <button type="button" class="plain" id="reset">清空份数</button>
+          </div>
         </div>
         <button type="submit" id="generate">计算调整步骤 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
       </form>
