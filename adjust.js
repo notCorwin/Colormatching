@@ -391,6 +391,143 @@
     }
   }
 
+  // Choose outlying paints first. Once their amounts have been fixed, the
+  // remaining jars span a smaller RGB box and more branches can be skipped.
+  function paintRanges(paints) {
+    const remaining = paints.map((_, i) => i);
+    const range = (slots, fn) => paints[0].map((_, j) => fn(...slots.map(i => paints[i][j])));
+    const ranges = [];
+    while (remaining.length) {
+      const low = range(remaining, Math.min), high = range(remaining, Math.max);
+      let first = 0, smallest = Infinity;
+      for (let i = 0; remaining.length > 1 && i < remaining.length; i++) {
+        const others = remaining.filter((_, j) => j !== i);
+        const lo = range(others, Math.min), hi = range(others, Math.max);
+        const volume = [0, 1, 2].reduce((v, j) => v * (hi[j] - lo[j] + 1 / 255), 1);
+        if (volume < smallest) { first = i; smallest = volume; }
+      }
+      ranges.push({ low, high, slot: remaining.splice(first, 1)[0] });
+    }
+    return ranges;
+  }
+
+  // The colour search works in final ratios. It can miss a shorter route
+  // within the same score band, especially one with consecutive pours.
+  // Search by the number of instructions the player sees, keeping the
+  // original route as a fallback and as a cap on both taps and pours.
+  function shorten(start, paints, windows, plan, verify) {
+    const rows = plan.steps.filter((step, i) => step.type !== plan.steps[i - 1]?.type).length;
+    const goal = {
+      low: [0, 1, 2].map(j => Math.max(...windows.map(w => w.low[j]))),
+      high: [0, 1, 2].map(j => Math.min(...windows.map(w => w.high[j]))),
+    };
+    const ranges = paintRanges(paints);
+    const all = ranges[0];
+    const base = paints[0].map((_, j) => sum(paints.map((p, i) => p[j] * start.counts[i])));
+    const groups = [], steps = [];
+    // Count complete score checks more heavily than partial assignments.
+    // Custom colours can have very wide windows and pass most RGB filters.
+    let budget = 1_250_000;
+    let halves, taps, bowl, inverseTotal;
+    let result = plan;
+
+    // Unassigned drops in this batch can use only the remaining jars.
+    // Earlier batches can still use any jar. Bound both linear and log
+    // contributions, since the game's mixer combines the two means.
+    function channel(raw, absorption) {
+      return 0.82 * Math.exp(-absorption * inverseTotal) + 0.18 * raw * inverseTotal;
+    }
+    function outside(j, raw, absorption, { low, high }, left, earlier) {
+      return channel(raw + left * high[j] + earlier * all.high[j],
+        absorption + left * low[j + 3] + earlier * all.low[j + 3]) < goal.low[j] ||
+        channel(raw + left * low[j] + earlier * all.low[j],
+          absorption + left * high[j + 3] + earlier * all.high[j + 3]) > goal.high[j];
+    }
+
+    // Fill the last (heaviest) batch first. Only a complete recipe is
+    // scored, using the original unrounded targets and all possible bowls.
+    function assign(index, i, left, r, g, b, x, y, z) {
+      if (--budget < 0) return true;
+      const group = groups[index], range = ranges[i];
+      const { weight, earlier, perJar } = group;
+      if (left > (ranges.length - i) * perJar) return false;
+      const mass = left * weight;
+      if (outside(0, r, x, range, mass, earlier) || outside(1, g, y, range, mass, earlier) ||
+          outside(2, b, z, range, mass, earlier)) return false;
+      if (!left) {
+        if (index) return assign(index - 1, 0, groups[index - 1].size, r, g, b, x, y, z);
+        budget -= 10;
+        const checked = verify(bowl, halves, steps);
+        if (!checked) return false;
+        result = { steps, taps, halves, ...checked };
+        return true;
+      }
+      const { slot } = range, paint = paints[slot], before = bowl[slot];
+      const least = Math.max(0, left - (ranges.length - i - 1) * perJar);
+      for (let n = least; n <= left && n <= perJar; n++) {
+        const v = n * weight;
+        group.counts[slot] = n;
+        bowl[slot] = before + v;
+        if (assign(index, n === left ? 0 : i + 1, left - n,
+          r + v * paint[0], g + v * paint[1], b + v * paint[2],
+          x + v * paint[3], y + v * paint[4], z + v * paint[5])) return true;
+      }
+      group.counts[slot] = 0;
+      bowl[slot] = before;
+      return false;
+    }
+
+    // A useful plan ends with an addition. Counting backwards, every even
+    // row is a run of pours and every odd row is a batch of whole drops.
+    function layout(rows, cuts, drops, min, max, earlier) {
+      if (--budget < 0) return true;
+      if (rows % 2 === 0) {
+        const before = steps.length;
+        for (let n = 1; n <= cuts - rows / 2 + 1 && canHalve(min); n++) {
+          steps.push({ type: 'halve' });
+          min /= 2;
+          max /= 2;
+          if (rows === 2 && n < cuts) continue;
+          if (layout(rows - 1, cuts - n, drops, min, max, earlier)) return true;
+        }
+        steps.length = before;
+        return false;
+      }
+      const weight = 2 ** -cuts;
+      // Two drops before a pour can be replaced by one afterwards (four
+      // before two pours, etc.). Skip these duplicates only if removing
+      // that drop from the bowl would still allow the last pour.
+      const previous = groups.at(-1);
+      if (previous) previous.perJar = canHalve(2 * (min - 1)) ? weight / previous.weight - 1 : previous.size;
+      const available = drops - (rows - 1) / 2;
+      for (let n = rows === 1 ? drops : 1; n <= available && max + n <= limit; n++) {
+        const counts = empty();
+        groups.push({ size: n, weight, earlier, perJar: n, counts });
+        steps.push({ type: 'add', counts });
+        if (rows === 1) {
+          inverseTotal = 1 / (sum(bowl) + earlier + n);
+          if (assign(groups.length - 1, 0, n, ...base.map(v => v / 2 ** halves))) return true;
+        } else if (layout(rows - 1, cuts, drops - n, min + n, max + n, earlier + n * weight)) {
+          return true;
+        }
+        steps.pop();
+        groups.pop();
+      }
+      return false;
+    }
+
+    for (let size = 2; size <= rows; size++) {
+      for (halves = Math.floor(size / 2); halves <= plan.halves; halves++) {
+        bowl = start.counts.map(n => n / 2 ** halves);
+        for (taps = Math.ceil(size / 2); taps <= plan.taps; taps++) {
+          if (size === rows && halves === plan.halves && taps === plan.taps) return plan;
+          if (layout(size, halves, taps, start.minTotal, start.maxTotal, 0)) return result;
+        }
+      }
+    }
+    return plan;
+  }
+
   function recommend(input, values, season = 'all', amountMode = 'auto', halvings = 0) {
     const { palette, season: mode, target, hex } = solver.parseTarget(input, season);
     const start = resolveBowl(values, palette, amountMode, halvings);
@@ -420,8 +557,8 @@
     }
 
     // A single interval can overestimate the error enough to discard a
-    // simple add-only recipe. Prove 100% on smaller boxes before asking
-    // for extra pours. If the proof budget runs out, keep the wider bound.
+    // short recipe. Prove 100% on smaller boxes before asking for extra
+    // pours. If the proof budget runs out, keep the wider bound.
     function certifyPerfect(low, high, box) {
       let remaining = 512;
       function visit(lo, hi, { near, far }) {
@@ -442,13 +579,13 @@
 
     // All possible starts receive the same additions. Only the old paint
     // differs, and that difference shrinks by 1/2 with each new pour.
-    function bounds(amounts, halves) {
+    function bounds(amounts, halves, certify, goals = targets) {
       const factor = 2 ** halves;
       const replay = row => row.map((n, i) => amounts[i] + (n - counts[i]) / factor);
       if (start.low) {
         const low = replay(start.low), high = replay(start.high);
-        const box = distanceBounds(paints, low, high, targets);
-        if (!halves && ceiling === 100 && score(box.far) < 100 && score(delta(mix(amounts))) === 100) {
+        const box = distanceBounds(paints, low, high, goals);
+        if (certify && ceiling === 100 && score(box.far) < 100 && score(delta(mix(amounts))) === 100) {
           box.far = certifyPerfect(low, high, box);
         }
         return box;
@@ -456,7 +593,7 @@
       let near = Infinity, far = 0;
       for (const row of start.rows ?? [counts]) {
         const color = lab(mix(row === counts ? amounts : replay(row)));
-        for (const target of targets) {
+        for (const target of goals) {
           const d = distance(color, target);
           near = Math.min(near, d);
           far = Math.max(far, d);
@@ -467,7 +604,7 @@
     function describe(amounts, halves = 0) {
       const rgb = mix(amounts);
       if (!rgb) return null;
-      const { near, far } = bounds(amounts, halves);
+      const { near, far } = bounds(amounts, halves, true);
       return { counts: amounts, rgb, hex: toHex(rgb), total: sum(amounts),
         min: score(far), max: score(near) };
     }
@@ -487,7 +624,7 @@
       // displace the plan that covers every possible history.
       if (!halves && !halvings && start.minimumHalves <= 7 && previewScore === 100 &&
           (!quickAdd || moves.length < quickAdd.length)) quickAdd = moves.slice();
-      if (start.rows || start.low) d = bounds(amounts, halves).far;
+      if (start.rows || start.low) d = bounds(amounts, halves, !halves).far;
       const points = score(d);
       const cost = moves.length + 2 * halves;
       if (points < best.points) return;
@@ -579,9 +716,34 @@
 
       for (let k = 1; k <= 5 && worthTrying(k); k++) refine(k, total, evaluate);
     }
+    const history = start.source === 'auto' && counts.some((n, i) => n !== start.entered[i])
+      ? resolveBowl(values, palette, 'range', halvings) : null;
+    const checkHistory = steps => history && checkLongerHistory(history, steps, paints, targets);
     const steps = stepsFor(best.moves);
+    const original = { steps, taps: best.moves.length - best.halves, halves: best.halves,
+      projected: describe(best.counts, best.halves), longerHistory: checkHistory(steps) };
+    let plan = original;
+    if (best.halves) {
+      const { min, max } = original.projected;
+      // Keeping a 99–100 range could still swap which target scores 100.
+      // For each target, cover even the best score of the old bowl range.
+      const required = min === max ? null : targets.map(t =>
+        score(bounds(best.counts, best.halves, false, [t]).near));
+      const windows = targets.map((t, i) => solver.scoreWindow(t, required?.[i] ?? min));
+      plan = shorten(start, paints, windows, original, (amounts, halves, steps) => {
+        if (score(delta(mix(amounts))) < min) return;
+        const projected = describe(amounts, halves);
+        if (projected.min < min || projected.max < max) return;
+        if (required && projected.min < max &&
+            targets.some((t, i) => score(bounds(amounts, halves, false, [t]).far) < required[i])) return;
+        const longerHistory = checkHistory(steps);
+        if (original.longerHistory?.feasible &&
+            (!longerHistory.feasible || longerHistory.min < original.longerHistory.max)) return;
+        return { projected, longerHistory };
+      });
+    }
     let shortcut;
-    if (quickAdd && quickAdd.length < best.moves.length) {
+    if (quickAdd && quickAdd.length < plan.taps + plan.halves) {
       const drops = stepsFor(quickAdd)[0].counts;
       // The seven-cut grid includes shorter histories. If one of its
       // bowls fails, only the unique <=6-cut reconstruction can be used.
@@ -590,12 +752,9 @@
         score(delta(mix(row.map((n, i) => n + drops[i])))) === 100);
       if (safe || start.minimumHalves <= 6) shortcut = { maxHalves: safe ? 7 : 6, drops };
     }
-    const longerHistory = start.source === 'auto' && counts.some((n, i) => n !== start.entered[i])
-      ? checkLongerHistory(resolveBowl(values, palette, 'range', halvings), steps, paints, targets) : null;
     return { palette, season: mode, hex, precise, custom: !matches.length,
-      targetCount: targets.length, start, current, projected: describe(best.counts, best.halves),
-      direct: describe(direct.counts), steps, longerHistory, shortcut,
-      taps: best.moves.length - best.halves, halves: best.halves };
+      targetCount: targets.length, start, current, direct: describe(direct.counts),
+      ...plan, shortcut };
   }
 
   const api = { recommend, readAmounts, resolveBowl, formatAmount, mixer, addDrop, addBlockReason };

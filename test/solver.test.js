@@ -110,6 +110,21 @@ test('Lab distance uses rounding, not truncation or rounded RGBs', () => {
   assert.deepEqual(solver.lab([0, 0, 0]), [0, 0, 0]);
 });
 
+test('the search window contains qualifying colours, including dark and saturated channels', () => {
+  const colors = [[0, 0, 0], [1, 1, 1], [.04045, .04045, .04045], [.0922, .0922, .0922],
+    ...Object.values(solver.palettes).flatMap(p => p.colors.map(solver.targetRGB))];
+  for (const rgb of colors) {
+    const target = solver.lab(rgb);
+    const nearby = [-.008, -.002, .002, .008].flatMap(d =>
+      rgb.map((x, i) => rgb.with(i, Math.max(0, Math.min(1, x + d)))));
+    for (const candidate of [...colors, ...nearby]) {
+      const points = solver.score(solver.distance(target, solver.lab(candidate)));
+      const { low, high } = solver.scoreWindow(target, points);
+      assert.ok(candidate.every((v, i) => low[i] <= v && v <= high[i]), String(candidate));
+    }
+  }
+});
+
 test('the page rejects invalid colour data and accepts custom colours', () => {
   for (const input of ['#fff', 'xyz123', '#00ff000', '', '{}', '[3,0,0]', '[0,1]', '[0,1,null]', '{bad']) {
     assert.throws(() => solver.parseTarget(input), Error, input);

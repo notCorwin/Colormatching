@@ -3,10 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readAmounts, resolveBowl, formatAmount, recommend, addDrop, addBlockReason } = require('../adjust.js');
-const { palettes, lab, score, distance, toHex, paintChannels } = require('../solver.js');
+const { palettes, lab, score, distance, toHex, paintChannels, findTargets } = require('../solver.js');
 
 const empty = () => Array(9).fill(0);
 const total = c => c.reduce((a, b) => a + b, 0);
+const visible = n => n ? String(Math.round(n * 100) / 100) : '';
 const pink = [0.8702049853763574, 0.6953104526953291, 0.6726394083416456];
 
 // Independently apply the displayed steps to the original bowl. In
@@ -145,6 +146,15 @@ test('ambiguous targets are scored against both unrounded colours', () => {
   assert.equal(precise.targetCount, 1);
   assert.equal(precise.projected.min, 100);
   replay(precise, start, [colors[0]]);
+
+  // A three-line alternative also displays 99–100, but it scores 99
+  // instead of 100 on the first target. Preserve each target's score.
+  const exact = [2, 0, 0, 1, 0, 0, 0, 3, 0];
+  const split = recommend('46549D', exact, 'all', 'exact');
+  assert.deepEqual(simulate(split, exact, colors).scores, [100, 99]);
+  const rounded = [0, .5, 1, 0, 2, .5, 0, 1, 0];
+  const uncertain = recommend('46549D', rounded.map(visible), 'all', 'infer');
+  assert.deepEqual(simulate(uncertain, rounded, colors).scores, [99, 100]);
 });
 
 test('out-of-palette HEX gives an estimate for the supplied colour', () => {
@@ -155,8 +165,64 @@ test('out-of-palette HEX gives an estimate for the supplied colour', () => {
   replay(p, start, [[1, 1, 1]]);
 });
 
-const visible = n => n ? String(Math.round(n * 100) / 100) : '';
 const trio = amount => [0, amount, amount, 0, amount, 0, 0, 0, 0];
+
+// The page groups consecutive pours, but each one must still be legal.
+const instructions = p => p.steps.filter((s, i) => s.type !== p.steps[i - 1]?.type).length;
+
+test('a rounded bowl can use one pour and eight taps instead of two pours and eleven taps', () => {
+  const target = [0.35468519579286295, 0.6316910422410663, 0.4918514667615649];
+  const p = recommend('5AA17D', trio('.13'), 'all', 'infer');
+  assert.equal(p.projected.min, 100);
+  assert.ok(p.taps <= 8 && p.halves <= 1 && instructions(p) <= 3);
+  for (const a of [.125, 17 / 128, .135]) for (const b of [.125, 17 / 128, .135]) {
+    for (const c of [.125, 17 / 128, .135]) {
+      const real = trio(a).with(2, b).with(4, c);
+      assert.deepEqual(simulate(p, real, [target]).scores, [100]);
+    }
+  }
+});
+
+test('a full bowl reaches the same score with fewer batches and no extra pours', () => {
+  const start = [0, 2, 0, 0, 0, 0, 4, 4, 0];
+  const p = recommend('DEB1AC', start.map(visible), 'all', 'infer');
+  // The previous plan alternated four pours and four additions (12 taps).
+  assert.ok(instructions(p) <= 4 && p.steps.length <= 6);
+  assert.ok(p.taps <= 9 && p.halves <= 4);
+  assert.equal(p.projected.min, 100);
+  replay(p, start, [pink]);
+  assert.deepEqual(simulate(p, p.start.low, [pink]).scores, [100]);
+});
+
+test('a shorter plan must keep full marks for both possible targets and the whole rounding cell', () => {
+  const targets = [[0.727937732755566, 0.6986935152194387, 0.7855995485397664],
+    [0.7313507235775226, 0.6965689318050806, 0.7847928039312415]];
+  const p = recommend('BAB2C8', empty().with(0, '1'), 'summer', 'infer');
+  assert.equal(p.targetCount, 2);
+  assert.equal(p.projected.min, 100);
+  assert.ok(instructions(p) <= 3 && p.taps <= 7 && p.halves <= 2);
+  for (const n of [.995, 1, 1.005]) {
+    assert.deepEqual(simulate(p, empty().with(0, n), targets).scores, [100, 100]);
+  }
+});
+
+test('a busy autumn bowl needs only two batches for all six targets', () => {
+  const start = [0, 0, 0, 0, 2, 3, 1, 0, 0];
+  const p = recommend('735851', start, 'autumn', 'exact');
+  const targets = findTargets(palettes.autumn.colors, '735851').matches.map(m => m.rgb);
+  assert.equal(p.targetCount, 6);
+  assert.equal(p.projected.min, 100);
+  assert.ok(instructions(p) <= 4 && p.taps <= 14 && p.halves <= 3);
+  replay(p, start, targets);
+});
+
+test('a custom colour below 100 can use fewer batches without lowering the score', () => {
+  const start = [0, 2, 0, 0, 0, 0, 4, 4, 0];
+  const p = recommend('123456', start, 'all', 'exact');
+  assert.ok(p.custom && p.projected.min >= 96);
+  assert.ok(instructions(p) <= 2 && p.taps <= 7 && p.halves <= 5);
+  replay(p, start, [[0x12 / 255, 0x34 / 255, 0x56 / 255]]);
+});
 
 function tap(values, slot) {
   const { text, remainder } = addDrop(values, palettes.all, slot);
@@ -453,6 +519,16 @@ test('the E97783 route is safe for the real yellow and gold amounts', () => {
   replay(p, real, [rgb]);
   assert.deepEqual(p.current.counts, real);
   assert.equal(p.longerHistory.min, 100);
+});
+
+test('shortening an inferred recipe preserves its guarantee for longer histories', () => {
+  const rgb = [0.9225935300222049, 0.40253279360625077, 0.3740513068456198];
+  const shown = ['2.09', '.09', '.69', '.66', '1.72', '.06', '1', '1.06', '.13'];
+  const p = recommend(JSON.stringify(rgb), shown, 'spring');
+  assert.equal(p.projected.min, 100);
+  assert.deepEqual(p.longerHistory, { feasible: true, min: 100, max: 100 });
+  assert.ok(instructions(p) <= 5 && p.taps <= 10 && p.halves <= 3);
+  replay(p, p.start.counts, [rgb]);
 });
 
 test('seven pours score all eight feasible bowls, including the add-only alternative', () => {

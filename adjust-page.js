@@ -280,7 +280,7 @@
         while (p.steps[i + 1]?.type === 'halve') { times++; i++; }
         minTotal /= 2 ** times;
         maxTotal /= 2 ** times;
-        lines.push({ text: '搅匀后点「倒掉一半」' + (times > 1 ? ' ' + times + ' 次' : ''),
+        lines.push({ text: '搅匀后点「倒掉一半」' + (times > 1 ? ' ' + times + ' 次' : '') + '。',
           hint: (times > 1 ? '每次等动画结束再继续。' : '等动画结束。') + '盘中剩余' + volumeText(minTotal, maxTotal) + '。' });
       }
     }

@@ -59,6 +59,43 @@
 
   const score = delta => Math.max(0, Math.round(100 - 0.95 * delta));
 
+  // Enclose a score's Lab ball in RGB for pruning. Keep the common change
+  // in L across all three XYZ components when projecting onto a channel.
+  function scoreWindow([l, a, b], points) {
+    if (points === 0) return { low: [0, 0, 0], high: [1, 1, 1] };
+    const radius = (100.5 - points) / 0.95;
+    const y = (l + 16) / 116;
+    // The inverse Lab transfer is linear below the knee, cubic above.
+    // Its second derivative on v ± width is at most 6(v + width).
+    // Pad the Taylor bound for the game's rounded constants.
+    function inverse(v, gradient) {
+      const width = radius * gradient, knee = 6 / 29;
+      return {
+        center: v > knee ? v ** 3 : 3 * knee ** 2 * (v - 4 / 29),
+        slope: 3 * Math.max(v, knee) ** 2,
+        error: 3 * (v + width) * width ** 2 + 1e-6,
+      };
+    }
+    const X = inverse(y + a / 500, Math.hypot(1 / 116, 1 / 500));
+    const Y = inverse(y, 1 / 116);
+    const Z = inverse(y - b / 200, Math.hypot(1 / 116, 1 / 200));
+    const gamma = v => v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+    const low = [], high = [];
+    function channel(x, y, z) {
+      const center = x * X.center + y * Y.center + z * Z.center;
+      const dx = x * X.slope, dy = y * Y.slope, dz = z * Z.slope;
+      const width = radius * Math.hypot((dx + dy + dz) / 116, dx / 500, dz / 200) +
+        Math.abs(x) * X.error + Math.abs(y) * Y.error + Math.abs(z) * Z.error;
+      low.push(gamma(center - width) - 1e-6);
+      high.push(gamma(center + width) + 1e-6);
+    }
+    // Inverse of lab()'s RGB-to-XYZ matrix including white normalization.
+    channel(3.08011730, -1.53720797, -0.54292178);
+    channel(-0.92093958, 1.87575606, 0.04520553);
+    channel(0.05295080, -0.20402105, 1.15088889);
+    return { low, high };
+  }
+
   function paintChannels(palette) {
     if (!Array.isArray(palette) || palette.length !== 9) throw new Error('需要九种颜料。');
     return palette.map(hex => {
@@ -192,7 +229,7 @@
     return choices[0]?.units;
   }
 
-  const api = { palettes, order, parseTarget, targetRGB, toHex, lab, distance, score,
+  const api = { palettes, order, parseTarget, targetRGB, toHex, lab, distance, score, scoreWindow,
     paintChannels, enumerate, split, findTargets, nearbyUnits };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else window.ColorMatching = api;
