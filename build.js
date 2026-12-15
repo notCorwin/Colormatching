@@ -1,50 +1,59 @@
 'use strict';
 
-// Portable files and Pages use the same self-contained HTML. Only the
-// hosted build checks for updates, and its public URLs never change.
 const fs = require('node:fs');
 const path = require('node:path');
+const { createSolver } = require('./match.user.js');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
-const script = (name, attrs = '') => '<script' + attrs + '>\n' + read(name).replace(/<\/script/gi, '<\\/script') + '</script>';
-const pages = { 'index.html': 'Colormatching.html', 'adjust.html': 'Colormatching-Adjust.html' };
+
+function script(source, attrs = '') {
+  return '<script' + attrs + '>\n' + source.replace(/<\/script/gi, '<\\/script') + '</script>';
+}
 
 function build(directory, version) {
   const online = version !== undefined;
   if (online && (!Number.isSafeInteger(version) || version < 1)) throw new Error('Invalid Pages version');
   fs.mkdirSync(directory, { recursive: true });
   const write = (file, body) => fs.writeFileSync(path.join(directory, file), body);
-  const assets = new Set();
-
-  for (const [source, portable] of Object.entries(pages)) {
-    const scripts = [];
-    const html = read(source)
-      .replace(/href="(index|adjust)\.html"/g, (link, page) => online ? link : 'href="' + pages[page + '.html'] + '"')
-      .replace(/<link rel="stylesheet" href="([\w.-]+)">/g, (_, css) => {
-        assets.add(css);
-        return '<style>\n' + read(css) + '</style>';
-      })
-      .replace(/  <script defer src="([\w.-]+)"( data-solver)?><\/script>\n/g, (_, js, attrs) => {
-        assets.add(js);
-        scripts.push(script(js, attrs));
-        return '';
-      })
-      // Inline scripts cannot use defer. Start them after the controls exist.
-      .replace('</body>', () => {
-        if (online) scripts.push(script('site-update.js', ' data-cm-version="' + version + '"'));
-        return scripts.join('\n') + '\n</body>';
-      });
-    if (!scripts.length || /<script\b[^>]*\bsrc=|<link\b[^>]*rel="stylesheet"/i.test(html)) {
-      throw new Error('Incomplete bundle: ' + source);
-    }
-    write(online ? source : portable, html);
+  function asset(name) {
+    const source = read(name);
+    if (online && name !== 'adjust-page.js') write(name, source);
+    // The game overlay and userscript metadata belong only in the download.
+    if (name === 'match.user.js') return `'use strict'; window.ColorMatching = (${createSolver})();`;
+    return source;
   }
 
-  if (online) {
-    // Keep the userscript installation URL and the resources requested by
-    // visitors who still have pre-bundle HTML in their browser cache.
-    for (const name of assets) write(name, read(name));
-    write('version.json', JSON.stringify({ version }) + '\n');
+  const scripts = [];
+  const html = read('index.html')
+    .replace(/<link rel="stylesheet" href="([\w.-]+)">/g, (_, name) => '<style>\n' + asset(name) + '</style>')
+    .replace(/  <script defer src="([\w.-]+)"( data-solver)?><\/script>\n/g, (_, name, attrs) => {
+      scripts.push(script(asset(name), attrs));
+      return '';
+    })
+    // Inline scripts cannot use defer. Start them after the controls exist.
+    .replace('</body>', () => {
+      if (online) scripts.push(script(read('site-update.js'), ' data-cm-version="' + version + '"'));
+      return scripts.join('\n') + '\n</body>';
+    });
+  if (!scripts.length || /<script\b[^>]*\bsrc=|<link\b[^>]*rel="stylesheet"/i.test(html)) {
+    throw new Error('Incomplete bundle: ' + directory);
   }
+  write(online ? 'index.html' : 'Colormatching.html', html);
+  if (!online) return;
+
+  // Cached versions validate the destination's version before navigating.
+  write('adjust.html', read('adjust.html').replace('<script>', `<script data-cm-version="${version}">`));
+  write('version.json', JSON.stringify({ version }) + '\n');
+
+  // Pre-bundle pages still request these entry scripts. Refresh their HTML
+  // once instead of running today's controls against an incompatible form.
+  const upgrade = `(() => {
+  const url = new URL(location.href);
+  if (url.searchParams.get('cm-update') === '${version}') return;
+  url.searchParams.set('cm-update', '${version}');
+  location.replace(url);
+})();\n`;
+  write('app.js', upgrade);
+  write('adjust-page.js', upgrade);
 }
 
 if (require.main === module) {

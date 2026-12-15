@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const { seasons, swatch, targetHash, readHash, copy } = window.PageUtils;
+  const { seasons, swatch, readHash, copy } = window.PageUtils;
   const { palettes, parseTarget, amounts } = window.Recipes;
   const { resolveBowl, formatAmount, mixer, recommend, addDrop, addBlockReason } = window.Adjust;
   const form = $('entry');
@@ -182,11 +182,9 @@
         $('from-data').hidden = false;
       }
       paint('goal', parsed.hex);
-      $('home-link').hash = targetHash(parsed);
       return true;
     } catch (error) {
       paint('goal', null, '待输入');
-      $('home-link').hash = '';
       const text = target.value.trim();
       const partial = text.match(/^#?([0-9a-f]{0,5})$/i);
       // Expanding an error on blur would move a swatch between pointerdown

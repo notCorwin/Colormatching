@@ -26,13 +26,7 @@
     element.style.color = 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
   }
 
-  // Carry only the selected palette and colour across pages, never a
-  // pasted game record or the user's current bowl.
-  function targetHash({ season, target, hex }) {
-    const value = Array.isArray(target) ? JSON.stringify(target) : hex.slice(1);
-    return '#' + season + '/' + encodeURIComponent(value);
-  }
-
+  // Existing links carry a palette and either a hex colour or precise RGB.
   function readHash() {
     const parts = location.hash.slice(1).split('/');
     if (parts.length !== 2 || !Object.hasOwn(Recipes.palettes, parts[0])) return null;
@@ -47,7 +41,6 @@
     try {
       await navigator.clipboard.writeText(value);
       const toast = $('toast');
-      (document.querySelector('dialog[open]') || document.body).append(toast);
       toast.textContent = success;
       clearTimeout(timer);
       timer = setTimeout(() => { toast.textContent = ''; }, 2600);
@@ -61,8 +54,6 @@
     }
   }
 
-  for (const close of document.querySelectorAll('dialog .close')) {
-    close.onclick = () => close.closest('dialog').close();
-  }
-  window.PageUtils = { seasons, swatch, targetHash, readHash, copy };
+  $('manual').querySelector('.close').onclick = () => $('manual').close();
+  window.PageUtils = { seasons, swatch, readHash, copy };
 })();

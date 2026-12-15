@@ -13,14 +13,23 @@
 #total { color: var(--accent); font-size: 15px; font-weight: 700 }
 #amount-error, #capacity.invalid, .invalid #total { color: #97331d; font-size: 13px }
 #amount-error { margin-top: 12px }
-.paints { row-gap: 18px; margin: 15px -5px 8px }
-.paint { display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 13px }
+
+.paints { display: grid; grid-template-columns: repeat(10, 1fr); padding: 3px 0; row-gap: 18px; margin: 15px -5px 8px }
+.paint {
+  display: flex; flex-direction: column; align-items: center; gap: 7px; grid-column: span 2; min-width: 0;
+  text-align: center; color: var(--muted); font-size: 13px; line-height: 1.35;
+}
+.paint:nth-child(6) { grid-column: 2 / span 2 }
+.paint.active { color: var(--ink); font-weight: 700 }
 .add-paint {
   flex-direction: column; gap: 9px; width: calc(100% - 8px); min-width: 44px; min-height: 44px;
   border-radius: 10px; font: inherit; user-select: none;
 }
-.paint:not(.active) .disc { opacity: 1; transform: none }
-.disc { width: min(60%, 44px); margin: 0; transition: transform .12s ease }
+.disc {
+  width: min(60%, 44px); aspect-ratio: 1; position: relative; transition: transform .12s ease;
+  border-radius: 50%; background: var(--paint);
+  box-shadow: inset 0 0 0 1px #182e281a, 0 1px 2px #22291006;
+}
 .add-paint:enabled .disc::before, .add-paint:enabled .disc::after {
   content: ""; position: absolute; inset: 0; margin: auto;
   width: 38%; height: 2px; border-radius: 2px; background: currentColor;
@@ -31,7 +40,7 @@
   .paint .add-paint:enabled:hover .disc { transform: scale(1.07) }
 }
 .paint .add-paint:enabled:active .disc { transform: scale(.93) }
-.paint.active .disc { outline-offset: 2px }
+.paint.active .disc { outline: 2px solid color-mix(in srgb, var(--paint) 70%, #555e55); outline-offset: 2px }
 .paint input {
   width: calc(100% - 10px); height: 44px; padding: 2px; border: 1px solid #cdd3ca; border-radius: 10px;
   text-align: center; color: var(--ink); font-size: 16px; font-weight: 550; background: #fff;
@@ -45,7 +54,7 @@
 .amount-actions button { font-size: 13px }
 #halve:disabled { color: var(--muted); cursor: default; text-decoration: none; font-weight: 400 }
 
-.result { padding: 12px 12px 24px; min-height: 100%; min-width: 0 }
+.result { display: flex; flex-direction: column; padding: 12px 12px 24px; min-height: 100%; min-width: 0 }
 .comparison { display: flex; scroll-margin-top: 16px; border-radius: 16px; overflow: hidden }
 .color {
   flex: 1; min-width: 0; min-height: 166px; padding: 18px; background: #e9ebe4;
@@ -63,12 +72,14 @@
 .estimate { border-bottom: 1px solid var(--line); font-size: 14px; padding: 15px 0; color: var(--muted) }
 #improvement { font-size: 17px; font-weight: 570 }
 #improvement strong { color: var(--accent); font-size: 22px; margin-left: 3px }
-.result-head { margin-top: 18px; min-height: 44px }
+.result-head { margin-top: 18px; min-height: 44px; gap: 12px }
 .result-head h2 { font-size: 20px }
-#placeholder { max-width: 310px; padding: 32px 18px 90px }
-#placeholder > svg { width: 122px; margin-bottom: 16px }
+#copy-plan { margin-left: auto }
+#summary { font-size: 14px; color: var(--muted); text-wrap: pretty }
+#placeholder { margin: auto; text-align: center; color: var(--muted); font-size: 14px; max-width: 310px; padding: 32px 18px 90px }
+#placeholder > svg { width: 122px; margin: 0 auto 16px }
 #placeholder h3 { color: var(--ink); font-size: 17px; margin-bottom: 6px }
-#steps { border: 0; padding: 0; margin-block: 16px 0; list-style: none; gap: 8px }
+#steps { display: grid; font-size: 14px; padding: 0; margin-block: 16px 0; list-style: none; gap: 8px }
 #steps label {
   padding: 12px; border: 1px solid var(--line); border-radius: 13px; display: flex; gap: 10px;
   align-items: center; cursor: pointer; font-weight: 570; line-height: 1.65; min-height: 58px;
@@ -90,7 +101,7 @@
 }
 #note { margin-top: 16px; padding: 12px 14px; background: #f3f5ee; border-radius: 12px; color: #485f4f; font-size: 13px; line-height: 1.65 }
 #shortcut { margin-top: 14px; color: var(--accent); font-size: 13px; line-height: 1.65; text-wrap: pretty }
-.footnote { padding: 18px 5px 32px; line-height: 1.7; text-align: center }
+.footnote { color: var(--muted); font-size: 13px; padding: 18px 5px 32px; line-height: 1.7; text-align: center }
 @media (max-width: 960px) {
   #entry { padding: 12px 18px 20px }
   .estimate, .result-head, #summary, #steps, #note, #shortcut { margin-inline: 8px }
@@ -109,7 +120,7 @@
   .color { min-height: 112px }
   .comparison { border-radius: 13px }
   .comparison:has(#after:not([hidden])) strong { font-size: clamp(16px, 4.9vw, 24px) }
-  .result-head { margin-top: 9px }
+  .result-head { margin-top: 9px; gap: 8px }
   #placeholder { padding: 5px 10px 15px }
   #placeholder > svg { display: none }
   #placeholder h3 { font-size: 16px }

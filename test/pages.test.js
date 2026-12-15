@@ -14,34 +14,32 @@ const read = (dir, name) => fs.readFileSync(path.join(root, String(dir), name), 
 for (const version of [12, 13]) build(path.join(root, String(version)), version);
 build(path.join(root, 'portable'));
 
-test('both publishing modes bundle every dependency and keep their own relative links', () => {
+test('online and portable builds both open the adjustment tool directly', () => {
   assert.deepEqual(JSON.parse(read(12, 'version.json')), { version: 12 });
   assert.throws(() => build(root, NaN), /version/);
   assert.throws(() => build(root, 0), /version/);
-  const pages = ['index.html', 'adjust.html'];
-  const portable = ['Colormatching.html', 'Colormatching-Adjust.html'];
-  for (const [dir, names] of [[12, pages], ['portable', portable]]) {
-    names.forEach((file, index) => {
-      const html = read(dir, file);
-      assert.ok(html.includes('href="' + names[1 - index] + '"'));
-      assert.doesNotMatch(html, /<script\b[^>]*\bsrc=|<link\b[^>]*stylesheet/);
-      assert.match(html, /<style>[\s\S]*:root/);
-      for (const [, source] of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(source);
-      if (dir === 'portable') assert.doesNotMatch(html, /version\.json|data-cm-version/);
-      else {
-        assert.match(html, /<script data-cm-version="12">/);
-        assert.match(html, /version\.json/);
-      }
-    });
+  assert.deepEqual(fs.readdirSync(path.join(root, 'portable')), ['Colormatching.html']);
+  const online = read(12, 'index.html');
+  const portable = read('portable', 'Colormatching.html');
+  for (const html of [online, portable]) {
+    assert.match(html, /<h1>继续调色<\/h1>/);
+    assert.match(html, /id="amounts"/);
+    assert.match(html, /id="halve"/);
+    assert.doesNotMatch(html, /满分配方|home-link|adjust-link|bookmark-link|id="generate"|href="adjust\.html"/);
+    assert.doesNotMatch(html, /<script\b[^>]*\bsrc=|<link\b[^>]*stylesheet/);
+    assert.match(html, /<style>[\s\S]*:root/);
+    for (const [, source] of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) new vm.Script(source);
   }
-  // Pre-migration documents still reference these files individually.
-  for (const name of ['match.user.js', 'adjust-page.js', 'style.css']) {
+  assert.doesNotMatch(portable, /version\.json|data-cm-version/);
+  assert.match(online, /<script data-cm-version="12">/);
+  assert.match(online, /version\.json/);
+  for (const name of ['match.user.js', 'adjust.js', 'style.css']) {
     assert.equal(read(12, name), fs.readFileSync(path.join(__dirname, '..', name), 'utf8'));
   }
 });
 
 test('both adjustment builds contain a self-contained calculator that runs without the DOM', () => {
-  for (const html of [read(12, 'adjust.html'), read('portable', 'Colormatching-Adjust.html')]) {
+  for (const html of [read(12, 'index.html'), read('portable', 'Colormatching.html')]) {
     assert.doesNotMatch(html, /<button[^>]*type="submit"/);
     assert.doesNotMatch(html.match(/<form\b[^>]*id="entry"[\s\S]*?<\/form>/)[0], /type="checkbox"/);
     const scripts = [...html.matchAll(/<script data-solver>([\s\S]*?)<\/script>/g)].map(m => m[1]);
@@ -62,10 +60,10 @@ test('both adjustment builds contain a self-contained calculator that runs witho
 // Exercise the updater as shipped, with independent manifest and HTML
 // responses so that we can model a CDN serving different releases.
 function browser({
-  buildNumber = 12, version = 13, page = read(13, 'adjust.html'),
-  url = 'https://example.org/tools/adjust.html', hidden = false,
+  buildNumber = 12, version = 13, page = read(13, 'index.html'),
+  url = 'https://example.org/tools/', hidden = false,
 } = {}) {
-  const [, current, script] = read(buildNumber, 'adjust.html').match(/<script data-cm-version="(\d+)">([\s\S]*?)<\/script>/);
+  const [, current, script] = read(buildNumber, 'index.html').match(/<script data-cm-version="(\d+)">([\s\S]*?)<\/script>/);
   const requests = [], visits = [], controls = { a: {}, button: {}, span: {} };
   let notice;
   const window = new EventTarget();
@@ -103,16 +101,16 @@ test('check only on load, including tabs opened in the background', async () => 
 });
 
 test('idle updates verify the release and keep the query, page and target fragment', async () => {
-  const site = browser({ url: 'https://example.org/tools/adjust.html?x=1#all/DEB1AC' });
+  const site = browser({ url: 'https://example.org/tools/?x=1#all/DEB1AC' });
   await settle();
   assert.deepEqual(site.requests, [
     { url: 'version.json', cache: 'no-store' },
-    { url: 'https://example.org/tools/adjust.html?x=1&cm-update=13', cache: 'reload' },
+    { url: 'https://example.org/tools/?x=1&cm-update=13', cache: 'reload' },
   ]);
-  assert.deepEqual(site.visits, ['https://example.org/tools/adjust.html?x=1&cm-update=13#all/DEB1AC']);
+  assert.deepEqual(site.visits, ['https://example.org/tools/?x=1&cm-update=13#all/DEB1AC']);
   assert.equal(site.notice, undefined);
   const updated = browser({ url: site.visits[0], buildNumber: 13 });
-  assert.equal(updated.location.href, 'https://example.org/tools/adjust.html?x=1#all/DEB1AC');
+  assert.equal(updated.location.href, 'https://example.org/tools/?x=1#all/DEB1AC');
   assert.deepEqual(updated.requests, []);
 });
 
@@ -122,7 +120,7 @@ test('edits during an update check prevent navigation and a dismissed offer stay
   await settle();
   assert.deepEqual(site.visits, []);
   assert.ok(site.notice);
-  assert.equal(String(site.controls.a.href), 'https://example.org/tools/adjust.html?cm-update=13');
+  assert.equal(String(site.controls.a.href), 'https://example.org/tools/?cm-update=13');
   site.controls.button.onclick();
   site.window.dispatchEvent(new Event('online'));
   await settle();
@@ -138,13 +136,13 @@ test('old, invalid, unavailable or not-yet-deployed updates cannot replace a wor
     assert.equal(site.requests.length, 1);
     assert.deepEqual(site.visits, []);
   }
-  for (const page of [null, new Error('offline'), read(12, 'adjust.html'), read(13, 'adjust.html').slice(0, -20)]) {
+  for (const page of [null, new Error('offline'), read(12, 'index.html'), read(13, 'index.html').slice(0, -20)]) {
     const site = browser({ page });
     await settle();
     assert.deepEqual(site.visits, []);
     assert.equal(site.notice, undefined);
   }
-  const local = browser({ url: 'file:///Downloads/adjust.html' });
+  const local = browser({ url: 'file:///Downloads/Colormatching.html' });
   assert.deepEqual(local.requests, []);
 });
 
@@ -154,4 +152,47 @@ test('a stale page after navigation strips the temporary parameter and never loo
   assert.equal(site.location.href, 'https://example.org/tools/?x=1#all/DEB1AC');
   assert.deepEqual(site.visits, []);
   assert.ok(site.notice);
+});
+
+function redirects(script, href) {
+  const location = new URL(href);
+  const visits = [];
+  location.replace = next => visits.push(new URL(next, location).href);
+  vm.runInNewContext(script, { location, URL });
+  return visits;
+}
+
+test('old adjustment links replace the current history entry and keep the query and target', () => {
+  const html = read(13, 'adjust.html');
+  assert.doesNotMatch(html, /<form|data-solver|version\.json/);
+  const [, redirect] = html.match(/<script data-cm-version="13">([\s\S]*?)<\/script>/);
+  const base = 'https://example.org/tools/';
+  for (const suffix of ['', '#all/DEB1AC', '?x=a%20b#winter/%5B0.2%2C0.3%2C0.4%5D']) {
+    assert.deepEqual(redirects(redirect, base + 'adjust.html' + suffix), [base + suffix]);
+  }
+  assert.deepEqual(redirects(redirect, 'file:///tools/adjust.html#spring/EB675F'),
+    ['file:///tools/index.html#spring/EB675F']);
+});
+
+test('cached adjustment pages can verify the redirect and finish upgrading without another check', async () => {
+  const page = read(13, 'adjust.html');
+  const site = browser({ url: 'https://example.org/tools/adjust.html?x=1#all/DEB1AC', page });
+  await settle();
+  assert.deepEqual(site.visits, ['https://example.org/tools/adjust.html?x=1&cm-update=13#all/DEB1AC']);
+  const [, redirect] = page.match(/<script[^>]*>([\s\S]*?)<\/script>/);
+  const [url] = redirects(redirect, site.visits[0]);
+  const home = browser({ url, buildNumber: 13 });
+  assert.equal(home.location.href, 'https://example.org/tools/?x=1#all/DEB1AC');
+  assert.deepEqual(home.requests, []);
+});
+
+test('pre-bundle entry scripts request fresh HTML only once', () => {
+  for (const [file, entry] of [['index.html', 'app.js'], ['adjust.html', 'adjust-page.js']]) {
+    const script = read(13, entry);
+    const base = 'https://example.org/tools/' + file + '?x=1';
+    const target = '#summer/AAAB9E';
+    const next = base + '&cm-update=13' + target;
+    assert.deepEqual(redirects(script, base + target), [next]);
+    assert.deepEqual(redirects(script, next), []);
+  }
 });

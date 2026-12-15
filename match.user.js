@@ -187,7 +187,7 @@
   function assist(solver) {
     if (location.origin !== 'https://colormixing.aoidevlab.workers.dev' ||
         !/^\/match\/?$/.test(location.pathname)) {
-      alert('请在 Colormatching 的 /match/ 游戏页使用这个书签。');
+      alert('请在 Colormatching 的 /match/ 游戏页使用助手。');
       return;
     }
     const find = s => document.querySelector(s);
@@ -375,12 +375,10 @@
 
   const solver = createSolver();
   if (typeof module === 'object' && module.exports) {
-    module.exports = solver;
+    module.exports = { ...solver, createSolver };
   } else if (location.hostname === 'colormixing.aoidevlab.workers.dev') {
     assist(solver);
   } else {
-    // The offline page can create a self-contained bookmark with no CDN.
-    const js = `(${assist})((${createSolver})())`.replace(/^ +/gm, '');
-    window.ColorMatching = { ...solver, bookmarklet: 'javascript:' + encodeURIComponent(js) };
+    window.ColorMatching = solver;
   }
 })();
