@@ -42,17 +42,20 @@ test('both publishing modes bundle every dependency and keep their own relative 
 
 // Exercise the updater as shipped, with independent manifest and HTML
 // responses so that we can model a CDN serving different releases.
-function browser({ version = 13, page = read(13, 'adjust.html'), url = 'https://example.org/tools/adjust.html' } = {}) {
-  const [, current, script] = read(12, 'adjust.html').match(/<script data-cm-version="(\d+)">([\s\S]*?)<\/script>/);
+function browser({
+  buildNumber = 12, version = 13, page = read(13, 'adjust.html'),
+  url = 'https://example.org/tools/adjust.html', hidden = false,
+} = {}) {
+  const [, current, script] = read(buildNumber, 'adjust.html').match(/<script data-cm-version="(\d+)">([\s\S]*?)<\/script>/);
   const requests = [], visits = [], controls = { a: {}, button: {}, span: {} };
   let notice;
   const window = new EventTarget();
   const location = { href: url, protocol: new URL(url).protocol, replace: dest => visits.push(String(dest)) };
   const history = { replaceState(_, title, dest) { location.href = String(dest); } };
   const document = Object.assign(new EventTarget(), {
+    hidden,
     currentScript: { dataset: { cmVersion: current } },
     createElement: () => ({ querySelector: name => controls[name], remove: () => { notice = null; } }),
-    getElementById: () => notice,
     querySelector: selector => selector === 'main' ? { after: el => { notice = el; } } : null,
   });
   async function fetch(input, options) {
@@ -62,10 +65,23 @@ function browser({ version = 13, page = read(13, 'adjust.html'), url = 'https://
     return { ok: page !== null, text: () => page };
   }
   vm.runInNewContext(script, {
-    fetch, location, history, window, document, URL, AbortController, setTimeout, clearTimeout, setInterval() {},
+    fetch, location, history, window, document, URL, AbortController, setTimeout, clearTimeout,
   });
   return { document, window, controls, location, requests, visits, get notice() { return notice; } };
 }
+
+test('check only on load, including tabs opened in the background', async () => {
+  const site = browser({ version: 12, hidden: true });
+  await settle();
+  assert.deepEqual(site.requests, [{ url: 'version.json', cache: 'no-store' }]);
+  site.document.hidden = false;
+  site.document.dispatchEvent(new Event('visibilitychange'));
+  site.window.dispatchEvent(new Event('online'));
+  site.window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  await settle();
+  assert.equal(site.requests.length, 1);
+  assert.deepEqual(site.visits, []);
+});
 
 test('idle updates verify the release and keep the query, page and target fragment', async () => {
   const site = browser({ url: 'https://example.org/tools/adjust.html?x=1#all/DEB1AC' });
@@ -76,6 +92,9 @@ test('idle updates verify the release and keep the query, page and target fragme
   ]);
   assert.deepEqual(site.visits, ['https://example.org/tools/adjust.html?x=1&cm-update=13#all/DEB1AC']);
   assert.equal(site.notice, undefined);
+  const updated = browser({ url: site.visits[0], buildNumber: 13 });
+  assert.equal(updated.location.href, 'https://example.org/tools/adjust.html?x=1#all/DEB1AC');
+  assert.deepEqual(updated.requests, []);
 });
 
 test('edits during an update check prevent navigation and a dismissed offer stays dismissed', async () => {
@@ -88,6 +107,7 @@ test('edits during an update check prevent navigation and a dismissed offer stay
   site.controls.button.onclick();
   site.window.dispatchEvent(new Event('online'));
   await settle();
+  assert.equal(site.requests.length, 2);
   assert.equal(site.notice, null);
   assert.deepEqual(site.visits, []);
 });

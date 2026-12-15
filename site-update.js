@@ -8,14 +8,8 @@
   if (address.searchParams.has('cm-update')) {
     address.searchParams.delete('cm-update');
     history.replaceState(history.state, '', address);
-  }
-
-  let active = false;
-  let checking = false;
-  let offered = 0;
-  let lastCheck = 0;
-  for (const event of ['pointerdown', 'keydown', 'input', 'change', 'click']) {
-    document.addEventListener(event, () => { active = true; }, { capture: true, once: true });
+    // The page that initiated this navigation already checked the release.
+    if (attempted === current) return;
   }
 
   function updatedURL(version) {
@@ -25,7 +19,6 @@
   }
 
   function offer(version) {
-    document.getElementById('site-update')?.remove();
     const notice = document.createElement('aside');
     notice.id = 'site-update';
     notice.className = 'container';
@@ -40,10 +33,11 @@
   }
 
   async function check() {
-    if (checking || document.hidden) return;
-    checking = true;
-    lastCheck = Date.now();
     const controller = new AbortController();
+    let active = false;
+    for (const event of ['pointerdown', 'keydown', 'input', 'change', 'click']) {
+      document.addEventListener(event, () => { active = true; }, { capture: true, once: true, signal: controller.signal });
+    }
     const timeout = setTimeout(() => controller.abort(), 10000);
     const options = { signal: controller.signal, redirect: 'error', referrerPolicy: 'no-referrer' };
     try {
@@ -51,7 +45,7 @@
       if (!manifest.ok) return;
       const { version } = await manifest.json();
       // A stale manifest cannot roll a page back.
-      if (!Number.isSafeInteger(version) || version <= current || version <= offered) return;
+      if (!Number.isSafeInteger(version) || version <= current) return;
 
       // A new query bypasses the browser's previous URL, but Pages CDN
       // nodes can still serve old HTML. Verify the complete page first.
@@ -61,28 +55,17 @@
       if (!response.ok) return;
       const html = await response.text();
       if (!html.includes('data-cm-version="' + version + '"') || !html.trimEnd().endsWith('</html>')) return;
-      if (document.hidden) {
-        lastCheck = 0;
-        return;
-      }
-      offered = version;
       // Recheck activity after both requests. If a previous navigation
       // still got stale HTML, offer a manual retry instead of looping.
       if (version === attempted || active || document.querySelector('dialog[open], input:focus, select:focus')) offer(version);
       else location.replace(updatedURL(version));
     } catch {
-      // The current page is complete. A connection failure can wait.
+      // Keep this page working until the next open or refresh.
     } finally {
       clearTimeout(timeout);
-      checking = false;
+      controller.abort();
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (Date.now() - lastCheck > 60000) check();
-  });
-  window.addEventListener('pageshow', event => { if (event.persisted) check(); });
-  window.addEventListener('online', check);
-  setInterval(check, 5 * 60 * 1000);
   check();
 })();
