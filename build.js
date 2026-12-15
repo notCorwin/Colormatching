@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createSolver } = require('./match.user.js');
 const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 
 function script(source, attrs = '') {
@@ -17,8 +16,6 @@ function build(directory, version) {
   function asset(name) {
     const source = read(name);
     if (online && name !== 'adjust-page.js') write(name, source);
-    // The game overlay and userscript metadata belong only in the download.
-    if (name === 'match.user.js') return `'use strict'; window.ColorMatching = (${createSolver})();`;
     return source;
   }
 
@@ -39,6 +36,9 @@ function build(directory, version) {
   }
   write(online ? 'index.html' : 'Colormatching.html', html);
   if (!online) return;
+
+  // Rebuilding an existing Pages directory must also retire old downloads.
+  for (const file of ['match.user.js', 'recipe.js']) fs.rmSync(path.join(directory, file), { force: true });
 
   // Cached versions validate the destination's version before navigating.
   write('adjust.html', read('adjust.html').replace('<script>', `<script data-cm-version="${version}">`));

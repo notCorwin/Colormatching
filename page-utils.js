@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id);
 
   function seasons() {
-    for (const [value, palette] of Object.entries(Recipes.palettes)) {
+    for (const [value, palette] of Object.entries(ColorMatching.palettes)) {
       const label = document.createElement('label');
       const radio = document.createElement('input');
       radio.type = 'radio';
@@ -29,7 +29,7 @@
   // Existing links carry a palette and either a hex colour or precise RGB.
   function readHash() {
     const parts = location.hash.slice(1).split('/');
-    if (parts.length !== 2 || !Object.hasOwn(Recipes.palettes, parts[0])) return null;
+    if (parts.length !== 2 || !Object.hasOwn(ColorMatching.palettes, parts[0])) return null;
     let value;
     try { value = decodeURIComponent(parts[1]); }
     catch { value = parts[1]; }

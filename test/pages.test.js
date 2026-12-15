@@ -33,8 +33,21 @@ test('online and portable builds both open the adjustment tool directly', () => 
   assert.doesNotMatch(portable, /version\.json|data-cm-version/);
   assert.match(online, /<script data-cm-version="12">/);
   assert.match(online, /version\.json/);
-  for (const name of ['match.user.js', 'adjust.js', 'style.css']) {
+  for (const name of ['solver.js', 'adjust.js', 'style.css']) {
     assert.equal(read(12, name), fs.readFileSync(path.join(__dirname, '..', name), 'utf8'));
+  }
+});
+
+test('an in-place Pages rebuild retires both standalone tools and leaves unrelated files alone', () => {
+  const dir = path.join(root, 'rebuild');
+  fs.mkdirSync(dir);
+  const retired = ['match.user.js', 'recipe.js'];
+  for (const name of [...retired, 'keep.txt']) fs.writeFileSync(path.join(dir, name), 'old');
+  build(dir, 14);
+  for (const name of retired) assert.equal(fs.existsSync(path.join(dir, name)), false);
+  assert.equal(read('rebuild', 'keep.txt'), 'old');
+  for (const html of [read('rebuild', 'index.html'), read('portable', 'Colormatching.html')]) {
+    assert.doesNotMatch(html, /==UserScript==|cm-recipe|process\.argv|require\.main|match\.user\.js|recipe\.js/);
   }
 });
 
@@ -46,7 +59,7 @@ test('both adjustment builds contain a self-contained calculator that runs witho
     const worker = vm.createContext({ location: { hostname: '' } });
     vm.runInContext('self = globalThis; self.window = self;\n' + scripts.join('\n'), worker);
     const values = ['', '0.5', '0.5', '', '0.5', '', '', '', ''];
-    const { remainder } = worker.Adjust.addDrop(values, worker.Recipes.palettes.all, 7);
+    const { remainder } = worker.Adjust.addDrop(values, worker.ColorMatching.palettes.all, 7);
     values[7] = structuredClone(remainder);
     const result = worker.Adjust.recommend('DEB1AC', values, 'all', 'infer');
     assert.equal(result.taps, 3);
@@ -158,7 +171,7 @@ function redirects(script, href) {
   const location = new URL(href);
   const visits = [];
   location.replace = next => visits.push(new URL(next, location).href);
-  vm.runInNewContext(script, { location, URL });
+  vm.runInNewContext(script, { location, URL, window: {} });
   return visits;
 }
 
@@ -188,7 +201,9 @@ test('cached adjustment pages can verify the redirect and finish upgrading witho
 
 test('pre-bundle entry scripts request fresh HTML only once', () => {
   for (const [file, entry] of [['index.html', 'app.js'], ['adjust.html', 'adjust-page.js']]) {
-    const script = read(13, entry);
+    // The old adjustment document requests adjust.js before the redirect
+    // and doesn't know about the new solver module.
+    const script = (file === 'adjust.html' ? read(13, 'adjust.js') : '') + read(13, entry);
     const base = 'https://example.org/tools/' + file + '?x=1';
     const target = '#summer/AAAB9E';
     const next = base + '&cm-update=13' + target;

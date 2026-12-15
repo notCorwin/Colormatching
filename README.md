@@ -1,6 +1,6 @@
 # Colormatching 继续调色
 
-[继续调色](https://notcorwin.github.io/Colormatching/) · [打开游戏](https://colormixing.aoidevlab.workers.dev/match/) · [安装用户脚本](https://notcorwin.github.io/Colormatching/match.user.js)
+[继续调色](https://notcorwin.github.io/Colormatching/) · [打开游戏](https://colormixing.aoidevlab.workers.dev/match/)
 
 输入目标色和盘中已有的颜料，即可查看下一步加什么颜色、加多少、何时倒掉一半，以及预计匹配度。**从空盘开始时，把所有份数留空即可。**
 
@@ -59,27 +59,9 @@ copy(localStorage.getItem('cm_match_cur'))
 
 在线版每次打开或刷新页面时只检查一次更新。使用期间不会轮询，切回标签页、恢复联网也不会触发检查。确认新版可用后，空闲页面会自动更新，保留链接中的色盘和目标色。检查期间如果已经开始调色，可选择「在新标签页打开」或「稍后」，输入和勾选进度保留在原页面。离线文件不检查更新。
 
-## 游戏内助手
-
-通过用户脚本管理器[安装助手](https://notcorwin.github.io/Colormatching/match.user.js)，再打开[游戏页](https://colormixing.aoidevlab.workers.dev/match/)。助手从空盘开始提示用量。绿色的 **+2** 表示该罐还要点两次。点「100% 配方」可查看完整步骤。换题、切换季节、撤销和清空时提示会自动更新。
-
-助手在本地读取当前题目和页面状态，不改写存档、代点完成或上传成绩。游戏自身仍会按原有规则记录你提交的分数。
-
-## 命令行
-
-使用 Node.js 20 或更新版本，无需安装依赖。色盘参数可用 `all`、`spring`、`summer`、`autumn`、`winter`。省略时默认使用 `all`，题目 JSON 里的 `season` 优先。
-
-```sh
-node recipe.js '#5AA17D'
-node recipe.js '#BAB2C8' summer
-node recipe.js '{"season":"all","rgb":[0.8702049853763574,0.6953104526953291,0.6726394083416456]}'
-```
-
-也可用 `node recipe.js -` 从标准输入读取题目。退出码 0 表示找到能得 100% 的方案，1 表示输入无效或没有匹配的题目，2 表示需要精确数据。
-
 ## 调色和评分规则
 
-- 游戏在 `cm_match_cur.rgb` 中保存未取整的目标色。游戏内助手从游戏页读取九种颜料的排列和色值，调色页和命令行使用 [recipe.js](recipe.js) 中的五套色表。
+- 游戏在 `cm_match_cur.rgb` 中保存未取整的目标色。[调色计算模块](solver.js) 保存五套色盘的九种颜料及其排列顺序。
 - 出题使用 4 或 5 种颜料，最多加 10 滴，中途至多倒掉一半一次。目标筛选还会考虑色相、亮度和近期题目。求解器保留覆盖所有这些题目的更大搜索范围。
 - 以半滴为单位，某种颜料的最终用量为 `u = 减半前滴数 + 2 × 减半后滴数`。枚举非零用量时，每种只需预留 `ceil(u/2)` 次点击。奇数用量先各加一滴，倒半后再补整数滴。只有一种用量为奇数时，把减半后的一滴前移成两滴，满足出题时减半前至少两滴的条件。所有用量都为偶数时直接加整滴。
 - 对归一化后的每个 RGB 通道，混色值为 `0.82 × exp(加权平均(ln(max(通道值, 0.02)))) + 0.18 × 加权平均(通道值)`。权重取最终用量。用未取整的结果计算 CIELAB 欧氏色差 ΔE，得分为 `max(0, round(100 − 0.95 × ΔE))`。
@@ -87,12 +69,12 @@ node recipe.js '{"season":"all","rgb":[0.8702049853763574,0.6953104526953291,0.6
 
 ## 验证与维护
 
-推送到 `master` 后，[Pages 工作流](.github/workflows/pages.yml) 运行测试，再用 `node build.js --pages "$GITHUB_RUN_NUMBER"` 生成 `dist/pages/` 并发布。GitHub Pages 的发布源应设为 GitHub Actions。首页内嵌调色所需的脚本和样式，用户脚本仍可单独安装。旧版缓存的页面会通过原入口升级到新版首页。
+推送到 `master` 后，[Pages 工作流](.github/workflows/pages.yml) 运行测试，再用 `node build.js --pages "$GITHUB_RUN_NUMBER"` 生成 `dist/pages/` 并发布。GitHub Pages 的发布源应设为 GitHub Actions。首页内嵌调色所需的脚本和样式。旧版缓存的页面会通过原入口升级到新版首页。
 
 工作流运行序号同时写入在线页面和 `version.json`。[更新检查](site-update.js) 只接受更高的版本号，切换前会核对返回的 HTML。断网或 CDN 尚未同步时，当前页面可继续使用。如需回退代码，请将回退提交推送到 `master`，让工作流分配新的序号。
 
-在项目目录运行 `node --test`。[覆盖测试](test/coverage.test.js) 独立枚举减半前后的分配，核对每套色盘搜索的 1,317,456 组用量，并逐通道重算五套色盘。[回归测试](test/solver.test.js) 包括原站题目、同色号歧义、减半与撤销。
+在项目目录运行 `node --test`。[覆盖测试](test/coverage.test.js) 独立枚举减半前后的分配，核对每套色盘搜索的 1,317,456 组用量，并逐通道重算五套色盘。[回归测试](test/solver.test.js) 覆盖原站题目、同色号歧义和空盘调色步骤。
 
 [继续调色](adjust.js) 先搜索剩余容量内只补色的组合。如果还有提分空间，会自动尝试倒半和补色，同分时优先保留整盘。对不确定的份数，按最大可能总量检查加料容量，按最小可能总量检查倒半条件，并用[色差范围计算](mix-bounds.js)估计得分。搜索范围有限，不保证步骤全局最短。[调整测试](test/adjust.test.js) 从原有份数逐步回放，独立重算最终颜色和分数。
 
-如果助手不显示，先确认网址包含 `/match/`，并只在一个标签页打开游戏。网站改版后，请先核对 [match.user.js](match.user.js) 中的题目读取、颜料顺序和评分公式。反馈或提交修复时，请附上色盘、色号、目标 RGB 和预期步骤，不需要提供昵称或完整浏览器存档。
+游戏改版后，请先核对[色盘、目标色解析和评分公式](solver.js)。反馈或提交修复时，请附上色盘、色号、目标 RGB 和预期步骤，不需要提供昵称或完整浏览器存档。

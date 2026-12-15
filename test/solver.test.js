@@ -2,8 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { generate, format, palettes } = require('../recipe.js');
-const solver = require('../match.user.js');
+const { recommend } = require('../adjust.js');
+const solver = require('../solver.js');
 
 // Real game targets, including a toss-half round and a ten-tap round.
 const examples = [
@@ -21,50 +21,45 @@ const examples = [
   ['winter', '#443B34', [0.2680379628038532, 0.23318482001058133, 0.20430999457055782]],
 ];
 
-test('reproduces real targets in all five modes using the unrounded channels', () => {
+const fromEmpty = (input, season) => recommend(input, Array(9).fill(''), season, 'infer');
+
+test('precise game data selects the right palette and retains unrounded channels in all five modes', () => {
   for (const [season, hex, rgb] of examples) {
-    const plan = generate(JSON.stringify({ season, rgb, hex, rec: {} }));
+    const input = JSON.stringify({ season, rgb, hex, rec: {} });
+    const { target, palette, fixedSeason } = solver.parseTarget(input);
+    assert.equal(fixedSeason, true);
+    assert.deepEqual(target, rgb);
+    const { matches } = solver.findTargets(palette.colors, target);
+    assert.ok(matches.some(m => m.rgb.every((c, i) => Math.abs(c - rgb[i]) < 1e-12)), hex);
+    const plan = fromEmpty(input);
     assert.equal(plan.precise, true);
-    assert.equal(plan.guaranteed, true, hex);
     assert.equal(plan.hex, hex);
     assert.equal(plan.season, season);
-    assert.ok(plan.delta < 1e-9, hex);
-    assert.ok(plan.rgb.every((c, i) => Math.abs(c - rgb[i]) < 1e-12), hex);
-    const manual = generate(hex, season);
-    if (manual.guaranteed) {
-      const distance = solver.distance(solver.lab(manual.rgb), solver.lab(rgb));
-      assert.equal(solver.score(distance), 100);
-    }
+    assert.equal(plan.projected.min, 100, hex);
+    const manual = fromEmpty(hex, season);
+    const actual = solver.score(solver.distance(solver.lab(manual.projected.rgb), solver.lab(rgb)));
+    assert.ok(manual.projected.min <= actual && actual <= manual.projected.max, hex);
   }
 });
 
-test('simple recipe, in the same order as the jars on screen', () => {
-  const plan = generate('  5aa17d ');
-  assert.equal(plan.halve, false);
+test('a whole-drop adjustment follows the on-screen jar order', () => {
+  const plan = fromEmpty('  5aa17d ');
+  assert.equal(plan.halves, 0);
   assert.equal(plan.taps, 6);
-  assert.deepEqual(plan.after, [0, 1, 0, 0, 0, 0, 2, 2, 1]);
-  assert.match(format(plan), /金色 ×1、绿松石 ×2、白色 ×2、黑色 ×1/);
+  assert.deepEqual(plan.steps, [{ type: 'add', counts: [0, 1, 0, 0, 0, 0, 2, 2, 1] }]);
+  assert.equal(plan.projected.min, 100);
 });
 
-test('half steps, remaining taps, undo, clear and completion', () => {
-  const plan = generate('#DEB1AC');
-  const progress = current => solver.progress(plan, current);
-  const empty = Array(9).fill(0);
-  assert.equal(plan.halve, true);
+test('the empty bowl example shows exactly when to halve and add white', () => {
+  const plan = fromEmpty('#DEB1AC');
+  assert.equal(plan.halves, 1);
   assert.equal(plan.taps, 7);
-  assert.deepEqual(plan.before, [0, 1, 1, 0, 1, 0, 0, 0, 0]);
-  assert.deepEqual(plan.after, [0, 0, 0, 0, 0, 0, 0, 4, 0]);
-  assert.equal(progress(empty).left, 3);
-  assert.equal(progress(empty.with(0, 1)).action, 'undo');
-  assert.equal(progress(empty.with(1, 1)).left, 2);
-  assert.equal(progress(plan.before).action, 'halve');
-  const halved = plan.before.map(c => c / 2);
-  assert.deepEqual(progress(halved).remaining, plan.after);
-  assert.equal(progress(halved.with(7, 4)).action, 'done');
-  assert.equal(progress(halved.with(7, 5)).action, 'undo');
-  assert.equal(progress(halved.map(c => c / 2)).action, 'undo');
-  assert.equal(progress(empty).first, true);
-  assert.match(format(plan), /倒掉一半.*\n再加 白色 ×4/);
+  assert.deepEqual(plan.steps, [
+    { type: 'add', counts: [0, 1, 1, 0, 1, 0, 0, 0, 0] },
+    { type: 'halve' },
+    { type: 'add', counts: [0, 0, 0, 0, 0, 0, 0, 4, 0] },
+  ]);
+  assert.equal(plan.projected.min, 100);
 });
 
 test('a single odd weight is realized by moving one whole drop before the cut', () => {
@@ -75,39 +70,36 @@ test('a single odd weight is realized by moving one whole drop before the cut', 
   assert.deepEqual(before.map((n, i) => n + 2 * after[i]), units);
 });
 
-test('a neighboring color can cover all targets even when a same-HEX recipe cannot', () => {
-  const collisions = [];
-  const bin = [0xba, 0xb2, 0xc8].map(x => x / 255);
-  solver.enumerate(palettes.summer.colors, (_, ...rgb) => collisions.push(rgb), bin, 0.5 / 255);
-  const plan = generate('#BAB2C8', 'summer');
-  assert.ok(collisions.length >= 2);
-  assert.equal(plan.guaranteed, true);
-  assert.equal(plan.hex, '#BAB2C8');
-  assert.equal(plan.mixedHex, '#BBB2C8');
-  assert.match(format(plan), /#BBB2C8/);
-  for (const rgb of collisions) {
-    assert.equal(solver.toHex(rgb), '#BAB2C8');
-    assert.equal(generate(JSON.stringify(rgb), 'summer').exact, true);
-    assert.equal(solver.score(solver.distance(solver.lab(plan.rgb), solver.lab(rgb))), 100);
+test('a nearby mixture can cover all targets when no exact hex match can', () => {
+  const { colors } = solver.palettes.summer;
+  const { filter, matches } = solver.findTargets(colors, '#BAB2C8');
+  assert.ok(matches.length >= 2);
+  const delta = rgb => Math.max(...matches.map(m => solver.distance(m.lab, solver.lab(rgb))));
+  for (const m of matches) {
+    assert.equal(solver.toHex(m.rgb), '#BAB2C8');
+    assert.ok(solver.score(delta(m.rgb)) < 100);
   }
-  // Another bin has multiple targets but a recipe that scores 100 for all.
-  const shared = generate('AAAB9E', 'summer');
-  assert.equal(shared.guaranteed, true);
-  assert.equal(shared.exact, false);
+  const shared = solver.nearbyUnits(colors, filter, delta);
+  const plan = fromEmpty('#BAB2C8', 'summer');
+  assert.equal(plan.targetCount, 2);
+  assert.equal(plan.projected.hex, '#BBB2C8');
+  assert.equal(plan.projected.min, 100);
+  assert.equal(solver.score(delta(plan.projected.rgb)), 100);
+  assert.deepEqual(shared, plan.projected.counts.map(n => n * 2));
+  assert.equal(fromEmpty('AAAB9E', 'summer').projected.min, 100);
 });
 
-test('two reachable targets can have the same HEX but disjoint full-score regions', () => {
+test('a rounded target cannot guarantee 100% when its scoring regions are disjoint', () => {
   const a = [0.2726303365600219, 0.3307049693765506, 0.614165044052849];
   const b = [0.27559961562207635, 0.32757935289370416, 0.6169801788534328];
   for (const rgb of [a, b]) {
     assert.equal(solver.toHex(rgb), '#46549D');
-    assert.equal(generate(JSON.stringify(rgb)).exact, true);
+    assert.equal(fromEmpty(JSON.stringify(rgb)).projected.min, 100);
   }
   assert.ok(solver.distance(solver.lab(a), solver.lab(b)) > 2 * (0.5 / 0.95));
-  const result = generate('#46549D');
-  assert.equal(result.guaranteed, false);
-  assert.equal(result.after, undefined);
-  assert.doesNotMatch(format(result), /100%|×/);
+  const plan = fromEmpty('#46549D');
+  assert.equal(plan.targetCount, 2);
+  assert.equal(plan.projected.min, 99);
 });
 
 test('Lab distance uses rounding, not truncation or rounded RGBs', () => {
@@ -118,12 +110,12 @@ test('Lab distance uses rounding, not truncation or rounded RGBs', () => {
   assert.deepEqual(solver.lab([0, 0, 0]), [0, 0, 0]);
 });
 
-test('bad inputs fail without returning a spurious recipe', () => {
+test('the page rejects invalid colour data and accepts custom colours', () => {
   for (const input of ['#fff', 'xyz123', '#00ff000', '', '{}', '[3,0,0]', '[0,1]', '[0,1,null]', '{bad']) {
-    assert.throws(() => generate(input), Error, input);
+    assert.throws(() => solver.parseTarget(input), Error, input);
   }
-  assert.throws(() => generate('#5AA17D', 'constructor'), /请选择/);
-  assert.throws(() => generate('#FFFFFF'), /找不到/);
-  assert.throws(() => generate(JSON.stringify({ rgb: examples[0][2], hex: '#ABACAD' })), /不一致/);
-  assert.throws(() => solver.solve(['#ffffff'], '#ffffff'), /九种/);
+  assert.throws(() => solver.parseTarget('#5AA17D', 'constructor'), /请选择/);
+  assert.throws(() => solver.parseTarget(JSON.stringify({ rgb: examples[0][2], hex: '#ABACAD' })), /不一致/);
+  assert.throws(() => solver.findTargets(['#ffffff'], '#ffffff'), /九种/);
+  assert.equal(fromEmpty('#FFFFFF').custom, true);
 });

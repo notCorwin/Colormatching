@@ -2,8 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { enumerate, split } = require('../match.user.js');
-const { palettes } = require('../recipe.js');
+const { enumerate, split, palettes } = require('../solver.js');
 
 // Independent oracle: choose the total number of times each jar is tapped,
 // then try every placement before/after a cut. No parity-based pruning.

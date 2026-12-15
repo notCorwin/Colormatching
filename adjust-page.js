@@ -2,7 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const { seasons, swatch, readHash, copy } = window.PageUtils;
-  const { palettes, parseTarget, amounts } = window.Recipes;
+  const { palettes, parseTarget } = window.ColorMatching;
   const { resolveBowl, formatAmount, mixer, recommend, addDrop, addBlockReason } = window.Adjust;
   const form = $('entry');
   const target = $('target');
@@ -260,6 +260,10 @@
     $('result').setAttribute('aria-busy', 'true');
     const args = [target.value, values, mode(), 'infer', halvings];
     timer = setTimeout(() => calculate(args), submit ? 0 : 120);
+  }
+
+  function amounts(plan, counts) {
+    return counts.flatMap((n, i) => n ? [plan.palette.names[i] + ' ×' + n] : []).join('、');
   }
 
   function formatSteps(p) {

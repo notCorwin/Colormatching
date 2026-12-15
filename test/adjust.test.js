@@ -3,8 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readAmounts, resolveBowl, formatAmount, recommend, addDrop, addBlockReason } = require('../adjust.js');
-const { palettes } = require('../recipe.js');
-const { lab, score, distance, toHex } = require('../match.user.js');
+const { palettes, lab, score, distance, toHex, paintChannels } = require('../solver.js');
 
 const empty = () => Array(9).fill(0);
 const total = c => c.reduce((a, b) => a + b, 0);
@@ -518,7 +517,6 @@ test('unknown pour count covers intermediate values as well as the rounding boun
 
 test('all five palettes enclose colour distances across a rounding interval and multiple targets', () => {
   const { mixer } = require('../adjust.js');
-  const { paintChannels } = require('../match.user.js');
   const bounds = require('../mix-bounds.js');
   const shown = ['.13', '.06', '1.19', '0', '.38', '0.5', '1/8', '2', '.25'];
   const goals = [lab(pink), lab([0.2726303365600219, 0.3307049693765506, 0.614165044052849])];

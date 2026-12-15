@@ -2,11 +2,11 @@
 (() => {
   'use strict';
   const node = typeof module === 'object' && module.exports;
-  const recipes = node ? require('./recipe.js') : window.Recipes;
-  const solver = node ? require('./match.user.js') : window.ColorMatching;
+  const solver = node ? require('./solver.js') : window.ColorMatching;
+  // Cached pre-bundle HTML lacks solver.js. Its next script loads the new page.
+  if (!solver) return;
   const distanceBounds = node ? require('./mix-bounds.js') : window.mixDistanceBounds;
-  const { score, lab, distance, toHex } = solver;
-  const order = solver.ids.map((_, id) => solver.ids.indexOf(id));
+  const { score, lab, distance, toHex, order } = solver;
   const limit = 10.001; // The game's drop gate, including its rounding tolerance.
   const canHalve = total => total > 0.6 + 1e-12;
   const sum = counts => counts.reduce((a, b) => a + b, 0);
@@ -392,7 +392,7 @@
   }
 
   function recommend(input, values, season = 'all', amountMode = 'auto', halvings = 0) {
-    const { palette, season: mode, target, hex } = recipes.parseTarget(input, season);
+    const { palette, season: mode, target, hex } = solver.parseTarget(input, season);
     const start = resolveBowl(values, palette, amountMode, halvings);
     const { counts, maxTotal: total } = start;
     const mix = mixer(palette);
@@ -570,9 +570,11 @@
         }).sort((a, b) => a.d - b.d)[0];
         aim(nearest.units);
       }
-      if (targets.length > 1 && best.points < ceiling) {
-        const shared = solver.solve(palette.colors, target);
-        if (shared.guaranteed) aim(shared.before.map((n, i) => n + 2 * shared.after[i]));
+      // All exact-hex mixtures have already been tried above.
+      if (targets.length > 1 && ceiling === 100 && best.points < ceiling &&
+          !matches.some(m => score(delta(m.rgb)) === 100)) {
+        const shared = solver.nearbyUnits(palette.colors, filter, delta);
+        if (shared) aim(shared);
       }
 
       for (let k = 1; k <= 5 && worthTrying(k); k++) refine(k, total, evaluate);
