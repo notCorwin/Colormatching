@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f6f5ee">
+  <title>满分配方 · Colormatching</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="match.user.js"></script>
+  <script defer src="recipe.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="bookmark" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4-7 4z"/></symbol>
+  </svg>
+  <header class="container top">
+    <div class="brand">
+      <svg aria-hidden="true" class="logo" viewBox="0 0 44 44">
+        <rect x="4" y="7" width="15" height="34" rx="4" fill="#ed826a"/>
+        <rect x="4" y="7" width="15" height="34" rx="4" transform="rotate(34 12 33)" fill="#f6c657"/>
+        <rect x="4" y="7" width="15" height="34" rx="4" transform="rotate(68 12 33)" fill="#206450"/>
+        <circle cx="12" cy="33" r="2.6" fill="#fff"/>
+      </svg>
+      <h1>满分配方</h1>
+      <span class="brand-name" translate="no">Colormatching</span>
+    </div>
+    <nav aria-label="工具">
+      <button class="plain guide-link" type="button">使用指南</button>
+      <a class="game" target="_blank" rel="noopener noreferrer" href="https://colormixing.aoidevlab.workers.dev/match/">
+        打开游戏 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg>
+      </a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div class="workspace">
+      <form class="card entry" id="entry" novalidate>
+        <div class="swatch" id="swatch">
+          <div class="swatch-meta">
+            <span id="target-label">目标色</span>
+            <span id="source">示例</span>
+          </div>
+          <output id="hex" translate="no">#5AA17D</output>
+        </div>
+        <div class="fields">
+          <div class="field-head">
+            <label for="target">目标色号或本题数据</label>
+            <button type="button" class="plain guide-link" data-section="data">如何获取？</button>
+          </div>
+          <div class="input">
+            <input id="target" name="target" type="text" value="#5AA17D" placeholder="例如 #5AA17D…" autocomplete="off"
+              autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="error">
+            <button type="button" id="clear" aria-label="清除输入"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+          </div>
+          <p id="error" role="alert" hidden></p>
+          <fieldset>
+            <legend>游戏色盘</legend>
+            <div class="seasons" id="seasons"></div>
+          </fieldset>
+          <button type="submit" id="generate">生成配方 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+        </div>
+      </form>
+
+      <section class="card result" aria-labelledby="result-heading">
+        <div class="result-head">
+          <h2 id="result-heading">调色配方</h2>
+          <span id="score" hidden></span>
+          <button type="button" class="plain" id="copy-plan" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#copy"/></svg>复制配方
+          </button>
+        </div>
+        <p id="summary" role="status"></p>
+        <div id="notice" hidden>
+          <strong>在游戏里直接查看</strong>
+          <p>把页面下方的「满分配方」拖到书签栏，再到游戏页点击书签。助手会自动读取本题颜色。</p>
+          <button type="button" class="plain guide-link">查看书签用法 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+          <strong>或粘贴本题数据</strong>
+          <p>在游戏页的开发者工具控制台里运行下面这行命令。把复制到的题目粘贴到输入框，重新生成。</p>
+          <code translate="no" id="inline-command"></code>
+          <button type="button" class="secondary" id="inline-copy">复制读取命令</button>
+        </div>
+        <div id="recipe" hidden>
+          <div class="paints" id="paints" role="list" aria-label="与游戏顺序一致的九种颜料"></div>
+          <div id="steps"></div>
+        </div>
+        <div id="placeholder" hidden>
+          <svg viewBox="0 0 100 65" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="2.5">
+              <circle cx="23" cy="31" r="16"/><circle cx="50" cy="31" r="16"/><circle cx="77" cy="31" r="16"/>
+            </g>
+          </svg>
+          <p>输入本题信息后，配方会显示在这里。</p>
+          <button type="button" class="plain" id="example">试试减半示例 <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button>
+        </div>
+      </section>
+    </div>
+
+    <section class="helper" aria-labelledby="helper-heading">
+      <div class="mark"><svg class="icon" aria-hidden="true"><use href="#bookmark"/></svg></div>
+      <div class="helper-copy">
+        <h2 id="helper-heading">游戏内助手</h2>
+        <p>把「满分配方」拖到书签栏，在游戏页点击书签。每题自动标出还要加几滴。</p>
+      </div>
+      <div class="install">
+        <a id="bookmark-link" draggable="true" aria-label="满分配方，拖到书签栏或点击查看用法">
+          <svg viewBox="0 0 12 18" width="12" height="18" fill="currentColor" aria-hidden="true">
+            <circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/>
+            <circle cx="3" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/>
+            <circle cx="3" cy="15" r="1.5"/><circle cx="9" cy="15" r="1.5"/>
+          </svg>满分配方
+        </a>
+        <button type="button" id="copy-link" class="plain">复制书签</button>
+      </div>
+    </section>
+    <noscript>启用 JavaScript 后即可在本地计算配方。</noscript>
+  </main>
+
+  <dialog id="guide" aria-labelledby="guide-heading">
+    <div class="dialog-head">
+      <h2 id="guide-heading">使用指南</h2>
+      <button type="button" class="close" aria-label="关闭使用指南" autofocus><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <h3>在游戏里直接看提示</h3>
+      <ol>
+        <li>将页面下方的「满分配方」拖到浏览器书签栏。也可以复制书签，新建书签并把代码粘贴到书签的网址栏。</li>
+        <li>打开游戏，点击刚保存的书签。绿色 <b>+2</b> 表示这罐还要再点两次。点击游戏里的「100% 配方」可看完整步骤。</li>
+        <li>等颜料落下再继续，搅匀后按提示倒半或完成。换题会自动更新，刷新游戏页后需重新点击书签。</li>
+      </ol>
+      <button type="button" class="secondary" id="guide-copy">复制书签代码</button>
+      <h3 id="data">手动输入或粘贴精确数据</h3>
+      <p>点击游戏目标色下的六位色号，粘贴到这里，选择相同的色盘。色号经过取整，部分题目需要原始数据才能确定满分配方。</p>
+      <p>在游戏页的浏览器开发者工具中打开控制台，运行以下命令，再将复制的内容粘贴到输入框。命令只读取当前题目。</p>
+      <code id="command" translate="no">copy(localStorage.getItem('cm_match_cur'))</code>
+      <button type="button" class="secondary" id="copy-command">复制读取命令</button>
+      <p class="footnote">配方在本机计算。助手只显示用量，不会代你提交成绩。</p>
+    </div>
+  </dialog>
+
+  <dialog id="manual" aria-labelledby="manual-title">
+    <div class="dialog-head">
+      <h2 id="manual-title">请手动复制</h2>
+      <button type="button" class="close" aria-label="关闭复制窗口"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <textarea aria-label="需要复制的内容" rows="6" readonly></textarea>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>
